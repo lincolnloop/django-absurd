@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.3
+        uses: astral-sh/setup-uv@v10.4.0
       - name: Start Postgres services
         # A mypy env reads the tree and never connects, and `bench_harness` installs no
         # `django_absurd.pg_cron`, so neither pays for the extension image.
@@ -134,7 +134,7 @@ jobs:
         with:
           fetch-depth: 0 # full history + tags so setuptools-scm can derive the version
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.3
+        uses: astral-sh/setup-uv@v10.4.0
       - name: Build sdist + wheel
         run: uv build
       - name: Check distribution metadata
