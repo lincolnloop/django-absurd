@@ -218,7 +218,7 @@ requires-dist = [
     { name = "dj-database-url", specifier = "==3.1.2" },
     { name = "django", specifier = "==6.1.4" },
     { name = "django-absurd", editable = "../../" },
-    { name = "nanodjango", specifier = "==0.17.1" },
+    { name = "nanodjango", specifier = "==0.18.0" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.9" },
 ]
 
@@ -301,7 +301,7 @@ wheels = [
 
 [[package]]
 name = "nanodjango"
-version = "0.17.1"
+version = "0.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "black" },
@@ -314,9 +314,9 @@ dependencies = [
     { name = "uvicorn" },
     { name = "whitenoise" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/50/7f/c15afd718447da7947aa8194524d2f27048f42b4b18106799c80362769fb/nanodjango-0.17.1.tar.gz", hash = "sha256:fd1af192ceee50e61a79c3f868da91d1d5a43a8a29eee4f789965e6b545dc845", size = 64330, upload-time = "2026-10-24T23:56:09.068Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b3/e2/2b7e47cf9d1800f824808f26f0f3e59694b77f9c3efab83ed05bdf9af1af/nanodjango-0.18.0.tar.gz", hash = "sha256:f94694f09d1ca7556d0402fdfc02a5119855fdb3cb58fcc7a711750a3ad9e25e", size = 64370, upload-time = "2026-11-27T00:35:57.379Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/fb/4c66dc27af8bcdfd9b459d65e736b880701a3a171fe278e74ffa67fec9ec/nanodjango-0.17.1-py3-none-any.whl", hash = "sha256:262341cb82eff41fb9e13242d250fc9470395845f28a414fe0c52cf865e9b46f", size = 57556, upload-time = "2026-10-24T23:56:07.49Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/7a/176851c78fa439764fbe124a1d4cc7796819e40a0bc8dbab63ad39de578e/nanodjango-0.18.0-py3-none-any.whl", hash = "sha256:dcffeddf3d4a4aa9c051f9524ecb873bb85fc2121f9b175f1b8b668bdc494e4f", size = 57578, upload-time = "2026-11-27T00:35:56.32Z" },
 ]
 
 [[package]]
