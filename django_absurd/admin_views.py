@@ -318,7 +318,7 @@ def build_model_field(
     # Sourcing the choices statically keeps Django on ChoicesFieldListFilter; a bare
     # name picks AllValuesFieldListFilter, which SELECT DISTINCTs the whole view.
     if spec.has_state and col_name == "state":
-        return col_name, models.TextField(null=True, choices=TaskState)
+        return col_name, models.TextField(null=True, choices=TaskState.choices)
     return col_name, make_field(col_type)
 
 

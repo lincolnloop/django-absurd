@@ -210,7 +210,9 @@ def drop_scratch_database(target: str) -> None:
 
 
 @contextlib.contextmanager
-def open_admin_connection(dbname: str) -> t.Iterator[psycopg.Cursor[t.Any]]:
+def open_admin_connection(
+    dbname: str,
+) -> t.Generator[psycopg.Cursor[t.Any], None, None]:
     """A raw autocommit admin cursor on ``dbname`` (CREATE/DROP DATABASE and DDL can't
     run in a transaction), built from the default connection's params."""
     params: dict[str, t.Any] = connections["default"].get_connection_params()
@@ -228,10 +230,10 @@ def build_producer_jobname(target: str) -> str:
     return f"_dj:{target}:s:producer"
 
 
-def read_absurd_schema_sql() -> str:
+def read_absurd_schema_sql() -> bytes:
     migrations = importlib.resources.files("django_absurd.migrations")
-    return "\n".join(
-        migrations.joinpath(name).read_text(encoding="utf-8")
+    return b"\n".join(
+        migrations.joinpath(name).read_bytes()
         for name in ("0001_initial_0_5_0.sql", "0002_absurd_0_5_1.sql")
     )
 

@@ -46,10 +46,11 @@ def test_only_the_terminal_attempt_reports_a_failure(
     assert errors[0].getMessage() == (
         f"Task id={failed.id} path={tasks.boom.module_path} state=FAILED"
     )
-    assert errors[0].exc_info is not None
+    exc_info = errors[0].exc_info
+    assert isinstance(exc_info, tuple)
     # The line names the task's OWN exception: the send happens inside the handler's
     # except arm, so sys.exc_info() is what the task raised.
-    assert errors[0].exc_info[0] is ValueError
+    assert exc_info[0] is ValueError
 
 
 def test_unbounded_attempts_never_report_terminal(

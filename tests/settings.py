@@ -1,4 +1,5 @@
 import os
+import typing as t
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "test-only-not-secret")
 
@@ -35,7 +36,7 @@ TEMPLATES = [
 
 ROOT_URLCONF = "tests.urls"
 
-DATABASES = {
+DATABASES: dict[str, dict[str, t.Any]] = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.environ.get("PGDATABASE", "postgres"),
