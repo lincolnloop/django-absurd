@@ -182,7 +182,7 @@ def test_unschedule_jobids_reraises_unexpected_error() -> None:
         open_central_connection("default") as cur,
         pytest.raises(psycopg.Error),
     ):
-        catalog.unschedule_jobids(cur, [{"bad": "type"}])  # type: ignore[list-item]
+        catalog.unschedule_jobids(cur, [{"bad": "type"}])  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.django_db(transaction=True)

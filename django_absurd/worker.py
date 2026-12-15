@@ -115,7 +115,9 @@ class LazyTaskRegistry(dict[str, dict[str, t.Any]]):
     def get(self, name: str, default: dict[str, t.Any], /) -> dict[str, t.Any]: ...
     @t.overload
     def get(self, name: str, default: D, /) -> dict[str, t.Any] | D: ...
-    def get(
+    # Registry keys are always task-name strings, narrower than `dict.get`'s `object`.
+    @t.override
+    def get(  # ty: ignore[incompatible-method-override]
         self, name: str, default: dict[str, t.Any] | D | None = None
     ) -> dict[str, t.Any] | D | None:
         if name not in self:

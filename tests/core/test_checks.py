@@ -114,9 +114,7 @@ def test_declaring_a_partition_only_policy_key_is_an_error(
     key: str,
     value: str,
 ) -> None:
-    settings.TASKS = build_tasks_setting(
-        t.cast("dict[str, CreateQueueOptions]", {"q": {key: value}})
-    )
+    settings.TASKS = build_tasks_setting({"q": {key: value}})
     out = run_absurd_check(capsys)
     assert out == (
         "SystemCheckError: System check identified some issues:\n"

@@ -84,7 +84,7 @@ class ScheduledTaskCreateForm(ScheduledTaskForm):
         # The create step collects only identity + cron; every spawn column is
         # resolved from the task's decorators in clean(), and the row is created
         # disabled so the user reviews it on the change page before activating.
-        fields = ("name", "task", "cron")  # type: ignore[assignment]
+        fields = ("name", "task", "cron")
 
     @t.override
     def clean(self) -> dict[str, t.Any]:
@@ -211,8 +211,10 @@ class ScheduledTaskAdmin(_ScheduledTaskAdminBase):
         # activates it, rather than dropping back to the changelist — except when
         # "Save and add another" was pressed or we're in a popup.
         if "_addanother" not in request.POST and IS_POPUP_VAR not in request.POST:
-            request.POST = request.POST.copy()  # type: ignore[assignment]  # QueryDict.copy() returns mutable QueryDict; HttpRequest.POST is typed as _ImmutableQueryDict
-            request.POST["_continue"] = 1  # type: ignore[misc, assignment]  # QueryDict accepts int values at runtime
+            post = request.POST.copy()
+            post["_continue"] = "1"
+            # django-stubs types `HttpRequest.POST` as an immutable `QueryDict` subtype.
+            request.POST = post  # ty: ignore[invalid-assignment]
         return super().response_add(request, obj, post_url_continue)
 
     @t.override

@@ -124,11 +124,11 @@ writing or editing any test file. Running the suites:
     Django. `tests/benchmarks` has an env of its own, `bench_harness`, so CI runs it as
     a parallel job; naming both envs is what covers everything, and the order matters
     for coverage, below. Reach for the bare `uvx --with tox-uv tox` (full Python×Django
-    matrix + min-max mypy) only when a change could plausibly break on another version,
+    matrix + min-max ty) only when a change could plausibly break on another version,
     not while iterating.
-  - `uv run pre-commit run --all-files` — owns ruff-check, ruff-format, **mypy**, and
-    prettier. Never invoke `ruff` or `mypy` directly; pre-commit already runs them, and
-    a hand-rolled invocation drifts from the hook's flags and exclusions.
+  - `uv run pre-commit run --all-files` — owns ruff-check, ruff-format, **ty**, and
+    prettier. Never invoke `ruff` or `ty` directly; pre-commit already runs them, and a
+    hand-rolled invocation drifts from the hook's flags and exclusions.
   - Iterating on one file is still `uv run pytest <path> -v`.
 - **Codecov gates the MERGED coverage at 100%** (`codecov.yml`, project + patch status).
   The target is on the project status only, never per-flag: a single flag cannot reach
@@ -149,7 +149,7 @@ writing or editing any test file. Running the suites:
   version). Both use `source_dirs`, never `source` or `--cov=<dir>`: those strip the
   directory from XML filenames, and Codecov then merges same-named files.
 - **Every tox test env runs the suites under `pytest-xdist`** (`-n auto` on each
-  `pytest` command line, mypy envs excluded), so parallel safety is exercised on every
+  `pytest` command line, ty envs excluded), so parallel safety is exercised on every
   push instead of only when someone remembers to pass `-n`. Worker count is xdist's own
   `PYTEST_XDIST_AUTO_NUM_WORKERS`, which applies to `auto` only: CI pins it to 2 in
   `test.yml`, and unset it takes every core. **Pin it in your environment too** —
@@ -175,15 +175,18 @@ writing or editing any test file. Running the suites:
 
 ## Typing is an extra layer, not the contract
 
-- **Type checking is optional for our users.** They may run mypy, pyright, or nothing at
-  all. Downstream projects are under no obligation to type-check.
-- **We are on mypy specifically**, not by preference: `django-stubs` ships a mypy plugin
-  (`plugins = ["mypy_django_plugin.main"]`) that resolves settings and models, and no
-  other checker can load it. So our own gate is mypy strict.
-- That asymmetry means public API typing should stay **checker-agnostic** where it can —
-  plain overloads and explicit signatures rather than mypy-specific behavior — so
-  pyright users get the same errors. Verify with `uvx pyright` when designing a typed
-  surface.
+- **Type checking is optional for our users.** They may run mypy, pyright, ty, or
+  nothing at all. Downstream projects are under no obligation to type-check.
+- **Our own gate is ty** (the prek hook, plus the tox `-ty` envs at lowest and highest
+  resolution). Its Django support reads models through `django-stubs`, but unlike the
+  mypy plugin it does not type settings, lookup or constructor kwargs, or `values()`
+  rows — tests carry those.
+- **Suppress with `# ty: ignore[<rule>]`**, narrowest rule, on the offending line.
+  `# type: ignore` does nothing (`respect-type-ignore-comments = false`), and
+  `unused-ignore-comment` fails the run once the error stops occurring.
+- Public API typing should stay **checker-agnostic** where it can — plain overloads and
+  explicit signatures rather than checker-specific behavior — so mypy and pyright users
+  get the same errors. Verify with `uvx pyright` when designing a typed surface.
 - So **runtime behavior is the contract.** Every rule we enforce must raise a correct,
   self-explanatory Python error on its own — never rely on a checker having caught it
   first. Annotations, overloads, and `Never`/`NoReturn` tricks are a bonus layer that

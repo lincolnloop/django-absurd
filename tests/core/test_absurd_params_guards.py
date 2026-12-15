@@ -15,7 +15,7 @@ def test_unknown_keyword_is_rejected() -> None:
         "max_attempts, retry_strategy, cancellation, headers, idempotency_key."
     )
     with pytest.raises(TypeError) as excinfo:
-        absurd_params(max_attemps=3)  # type: ignore[call-overload]
+        absurd_params(max_attemps=3)  # ty: ignore[no-matching-overload]
     assert str(excinfo.value) == expected
 
 
@@ -25,7 +25,7 @@ def test_queue_is_rejected_with_a_pointer_to_using() -> None:
         'Django\'s Task API:\n\n    send_report.using(queue_name="reports")'
     )
     with pytest.raises(TypeError) as excinfo:
-        absurd_params(queue="reports")  # type: ignore[call-overload]
+        absurd_params(queue="reports")  # ty: ignore[no-matching-overload]
     assert str(excinfo.value) == expected
 
 
@@ -35,7 +35,7 @@ def test_queue_name_gets_the_same_pointer() -> None:
         'to Django\'s Task API:\n\n    send_report.using(queue_name="reports")'
     )
     with pytest.raises(TypeError) as excinfo:
-        absurd_params(queue_name="reports")  # type: ignore[call-overload]
+        absurd_params(queue_name="reports")  # ty: ignore[no-matching-overload]
     assert str(excinfo.value) == expected
 
 
@@ -48,7 +48,7 @@ def test_a_django_only_option_gets_no_special_pointer() -> None:
         "max_attempts, retry_strategy, cancellation, headers, idempotency_key."
     )
     with pytest.raises(TypeError) as excinfo:
-        absurd_params(run_after=None)  # type: ignore[call-overload]
+        absurd_params(run_after=None)  # ty: ignore[no-matching-overload]
     assert str(excinfo.value) == expected
 
 
@@ -61,7 +61,7 @@ def test_per_invocation_field_cannot_decorate() -> None:
 
     with pytest.raises(TypeError) as excinfo:
 
-        @absurd_params(idempotency_key="k")  # type: ignore[arg-type]
+        @absurd_params(idempotency_key="k")  # ty: ignore[invalid-argument-type]
         def send_report(user_id: int) -> None:
             """Decoration raises before this is ever callable."""
 
@@ -80,7 +80,7 @@ def test_per_invocation_fields_join_and_pick_first_in_message() -> None:
 
     params = absurd_params(headers={}, idempotency_key="k")
     with pytest.raises(TypeError) as excinfo:
-        params(send_report)  # type: ignore[arg-type]
+        params(send_report)  # ty: ignore[invalid-argument-type]
     assert str(excinfo.value) == expected
 
 
@@ -91,7 +91,7 @@ def test_params_above_task_are_rejected() -> None:
         "    def send_report(user_id: int) -> None: ..."
     )
     with pytest.raises(TypeError) as excinfo:
-        absurd_params(max_attempts=3)(tasks.add)  # type: ignore[arg-type]
+        absurd_params(max_attempts=3)(tasks.add)  # ty: ignore[invalid-argument-type]
     assert str(excinfo.value) == expected
 
 
@@ -101,7 +101,7 @@ def test_bind_rejects_a_non_task() -> None:
         "task definition, apply absurd_params(...) as a decorator below @task."
     )
     with pytest.raises(TypeError) as excinfo:
-        absurd_params(max_attempts=3).bind(3)  # type: ignore[arg-type]
+        absurd_params(max_attempts=3).bind(3)  # ty: ignore[invalid-argument-type]
     assert str(excinfo.value) == expected
 
 

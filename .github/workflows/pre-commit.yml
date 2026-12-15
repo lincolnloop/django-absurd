@@ -25,5 +25,5 @@ jobs:
           ref: ${{ env.GIT_REF }}
       - uses: pre-commit/action@v3.0.1
         env:
-          # mypy runs in the tox typed matrix (ci.yml), not here.
-          SKIP: mypy
+          # ty runs in the tox typed matrix (test.yml), not here.
+          SKIP: ty

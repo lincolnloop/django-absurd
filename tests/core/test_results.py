@@ -67,7 +67,7 @@ def test_refresh_round_trip(dj_absurd: AbsurdTestRuntime) -> None:
     assert r.status == TaskResultStatus.READY  # prior to running
     assert [run.state for run in dj_absurd.drain()] == ["completed"]
     r.refresh()
-    assert r.status == TaskResultStatus.SUCCESSFUL  # type: ignore[comparison-overlap]
+    assert r.status == TaskResultStatus.SUCCESSFUL
     assert r.return_value == 5
 
 
