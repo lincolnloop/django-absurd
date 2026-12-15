@@ -47,11 +47,14 @@ repos:
       - id: uv-sort
 
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: v3.10.1
+    rev: v3.10.2
     hooks:
       - id: prettier
-        exclude: \.html$
-        types_or: [markdown, yaml, json]
+        language: node
+        exclude_types: [python]
+        additional_dependencies:
+          - prettier@3.10.2
+          - prettier-plugin-jinja-template@2.2.0
 
   - repo: local
     hooks:

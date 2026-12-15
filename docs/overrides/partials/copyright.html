@@ -18,14 +18,16 @@
       the copyright line rather than under the logo. -#}
   <div class="dj-footer-text">
     {% if config.copyright %}
-      <div class="md-copyright__highlight">
-        {{ config.copyright }}
-      </div>
+      <div class="md-copyright__highlight">{{ config.copyright }}</div>
     {% endif %}
     {% if not config.extra.generator == false %}
       <span class="dj-footer-generator">
         Made with
-        <a href="https://zensical.org/" target="_blank" rel="noopener">
+        <a
+          href="https://zensical.org/"
+          target="_blank"
+          rel="noopener"
+        >
           Zensical
         </a>
       </span>
