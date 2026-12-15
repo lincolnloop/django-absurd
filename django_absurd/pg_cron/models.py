@@ -55,8 +55,6 @@ def get_declared_queue_choices() -> list[tuple[str, str]]:
 class ScheduledTask(models.Model):
     Source = Source
 
-    objects = models.Manager()
-
     name = models.CharField(validators=[validate_name_charset])
     source = models.CharField(choices=Source.choices, default=Source.SETTINGS)
     task = models.CharField(validators=[validate_task_path])
