@@ -623,7 +623,7 @@ def read_call_rates(calls: list[dict[str, t.Any]]) -> dict[str, t.Any]:
 
 
 @contextlib.contextmanager
-def shift_clock_past_cleanup_ttl(queue: str) -> t.Iterator[None]:
+def shift_clock_past_cleanup_ttl(queue: str) -> t.Generator[None, None, None]:
     """Move THIS session's `absurd.current_time()` past the queue's `cleanup_ttl`.
 
     A seeded row is seconds old against a TTL of thirty days, so nothing is eligible

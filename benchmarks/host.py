@@ -36,7 +36,7 @@ class Phase:
 
 
 @contextlib.contextmanager
-def measure_phase() -> t.Iterator[Phase]:
+def measure_phase() -> t.Generator[Phase, None, None]:
     phase = Phase()
     started_monotonic = time.perf_counter()
     started_wall = time.time()

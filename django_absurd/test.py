@@ -649,7 +649,7 @@ def decode_params(params: t.Any) -> tuple[list[t.Any], dict[str, t.Any]]:
 
 
 @contextmanager
-def open_test_connection(alias: str) -> t.Iterator[psycopg.Cursor[t.Any]]:
+def open_test_connection(alias: str) -> t.Generator[psycopg.Cursor[t.Any], None, None]:
     """Open a dedicated, short-lived, UTC-pinned connection for a test read.
 
     BOTH ``cursor_factory`` and ``context`` are dropped: ``context`` carries Django's
