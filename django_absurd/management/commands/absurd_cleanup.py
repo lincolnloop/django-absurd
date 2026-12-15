@@ -11,6 +11,7 @@ from django_absurd.management.base import AbsurdCommand
 class Command(AbsurdCommand):
     help = "Delete expired task and event history per each queue's retention policy."
 
+    @t.override
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
             "queues",
@@ -18,6 +19,7 @@ class Command(AbsurdCommand):
             help="Queue names to clean up; omit to clean every queue.",
         )
 
+    @t.override
     def handle(self, *args: object, **options: object) -> None:
         if not get_absurd_backends():
             raise BackendNotConfiguredError

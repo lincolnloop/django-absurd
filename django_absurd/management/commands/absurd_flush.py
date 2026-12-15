@@ -1,3 +1,5 @@
+import typing as t
+
 from django.apps import apps
 from django.core.management.base import CommandParser
 
@@ -20,6 +22,7 @@ class Command(AbsurdCommand):
         " functions are kept). Destructive."
     )
 
+    @t.override
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
             "--noinput",
@@ -29,6 +32,7 @@ class Command(AbsurdCommand):
             help="Tells Django to NOT prompt the user for input of any kind.",
         )
 
+    @t.override
     def handle(self, *args: object, **options: object) -> None:
         if not get_absurd_backends():
             raise BackendNotConfiguredError

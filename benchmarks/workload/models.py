@@ -18,5 +18,6 @@ class WorkItem(models.Model):
     # in its OWN settings module's INSTALLED_APPS, and the harness runs on its own.
     objects: t.ClassVar[models.Manager["WorkItem"]] = models.Manager()
 
+    @t.override
     def __str__(self) -> str:
         return f"work item {self.pk} at touch {self.touches}"

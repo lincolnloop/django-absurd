@@ -40,6 +40,7 @@ class AbsurdQueueListFilter(admin.SimpleListFilter):
         self.using: str = getattr(model_admin, "using", resolve_absurd_database())
         super().__init__(request, params, model, model_admin)
 
+    @t.override
     def lookups(
         self,
         request: "HttpRequest",
@@ -51,6 +52,7 @@ class AbsurdQueueListFilter(admin.SimpleListFilter):
             return []
         return [(q, q) for q in queues]
 
+    @t.override
     def queryset(
         self,
         request: "HttpRequest",
@@ -75,27 +77,33 @@ class ReadOnlyAdminBase(_ModelAdminBase):
     entity admins and plain-table admins (e.g. pg_cron's ScheduledTask).
     """
 
+    @t.override
     def has_add_permission(self, request: "HttpRequest") -> bool:
         return False
 
+    @t.override
     def has_change_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_delete_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_view_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return True
 
+    @t.override
     def has_module_permission(self, request: "HttpRequest") -> bool:
         return True
 
+    @t.override
     def get_readonly_fields(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> tuple[str, ...]:
@@ -109,6 +117,7 @@ class ReadOnlyAbsurdAdmin(ReadOnlyAdminBase):
 
     show_full_result_count = False
 
+    @t.override
     def get_queryset(self, request: "HttpRequest") -> "QuerySet[t.Any]":
         model: type[t.Any] = self.model
         if self.spec is not None and not view_exists(self.spec.view_name, self.using):
@@ -117,6 +126,7 @@ class ReadOnlyAbsurdAdmin(ReadOnlyAdminBase):
             qs = model.objects.using(self.using).all()
         return qs
 
+    @t.override
     def get_object(
         self,
         request: "HttpRequest",
@@ -131,6 +141,7 @@ class ReadOnlyAbsurdAdmin(ReadOnlyAdminBase):
             return None
         return obj
 
+    @t.override
     def changelist_view(
         self,
         request: "HttpRequest",
@@ -341,21 +352,25 @@ class ReadOnlyRunInline(_TabularInlineBase):
     fields = RUN_INLINE_FIELDS
     readonly_fields = RUN_INLINE_FIELDS
 
+    @t.override
     def has_add_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_change_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_delete_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_view_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
@@ -377,21 +392,25 @@ class ReadOnlyCheckpointInline(_TabularInlineBase):
     fields = CHECKPOINT_INLINE_FIELDS
     readonly_fields = CHECKPOINT_INLINE_FIELDS
 
+    @t.override
     def has_add_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_change_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_delete_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_view_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
@@ -415,21 +434,25 @@ class ReadOnlyWaitInline(_TabularInlineBase):
     fields = WAIT_INLINE_FIELDS
     readonly_fields = WAIT_INLINE_FIELDS
 
+    @t.override
     def has_add_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_change_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_delete_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:
         return False
 
+    @t.override
     def has_view_permission(
         self, request: "HttpRequest", obj: "models.Model | None" = None
     ) -> bool:

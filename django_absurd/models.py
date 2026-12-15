@@ -45,12 +45,15 @@ class Queue(models.Model):
         managed = False
         db_table = 'absurd"."queues'
 
+    @t.override
     def __str__(self) -> str:
         return self.queue_name
 
+    @t.override
     def save(self, *args: object, **kwargs: object) -> t.NoReturn:
         raise QueueReadOnlyError(QUEUE_READONLY_MSG)
 
+    @t.override
     def delete(self, *args: object, **kwargs: object) -> t.NoReturn:
         raise QueueReadOnlyError(QUEUE_READONLY_MSG)
 

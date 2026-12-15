@@ -9,5 +9,6 @@ class Command(AbsurdCommand):
     ``handle`` to prove ``AbsurdCommand.execute`` leaves it untranslated.
     """
 
+    @t.override
     def handle(self, *args: t.Any, **options: t.Any) -> None:
         raise QueueReadOnlyError(QUEUE_READONLY_MSG)

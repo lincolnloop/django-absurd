@@ -16,6 +16,7 @@ class AbsurdConfig(AppConfig):
     label = "django_absurd"
     verbose_name = "Absurd"
 
+    @t.override
     def ready(self) -> None:
         # Side-effect import: registers the @register'd checks. In-function
         # because checks imports models and ready() runs before models load

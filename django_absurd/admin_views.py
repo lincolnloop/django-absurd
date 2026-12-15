@@ -175,20 +175,24 @@ VIEW_NOT_PROVISIONED_MSG = (
 
 
 class AbsurdViewQuerySet(models.QuerySet[models.Model]):
+    @t.override
     def _fetch_all(self) -> None:
         try:
             super()._fetch_all()
         except (ProgrammingError, OperationalError) as exc:
             raise ViewNotProvisionedError(VIEW_NOT_PROVISIONED_MSG) from exc
 
+    @t.override
     def count(self) -> int:
         result: int = translate_view_errors(super().count)()
         return result
 
+    @t.override
     def exists(self) -> bool:
         result: bool = translate_view_errors(super().exists)()
         return result
 
+    @t.override
     def aggregate(self, *args: t.Any, **kwargs: t.Any) -> dict[str, t.Any]:
         result: dict[str, t.Any] = translate_view_errors(super().aggregate)(
             *args, **kwargs

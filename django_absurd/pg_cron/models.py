@@ -116,9 +116,11 @@ class ScheduledTask(models.Model):
             ),
         ]
 
+    @t.override
     def __str__(self) -> str:
         return f"{self.source}:{self.name}"
 
+    @t.override
     def clean(self) -> None:
         errors: dict[str, list[str]] = {}
         # The grammar rule needs no backend — only the queue rule does — so a

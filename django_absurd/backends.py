@@ -126,6 +126,7 @@ class AbsurdBackend(BaseTaskBackend):
             "pg_cron" if apps.is_installed(PG_CRON_APP_NAME) else "beat"
         )
 
+    @t.override
     def enqueue(
         self, task: "Task[t.Any, t.Any]", args: list[t.Any], kwargs: dict[str, t.Any]
     ) -> "TaskResult[t.Any, t.Any]":
@@ -216,6 +217,7 @@ class AbsurdBackend(BaseTaskBackend):
         dispatch.send_task_signal(task_enqueued, type(self), result)
         return result
 
+    @t.override
     def get_result(self, result_id: str) -> "TaskResult[t.Any, t.Any]":
         queue, task_id = decode_result_id(result_id)
         if queue not in self.queues:

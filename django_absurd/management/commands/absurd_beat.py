@@ -18,6 +18,7 @@ from django_absurd.scheduler import get_settings_schedules, run_beat
 class Command(AbsurdCommand):
     help = "Start the Absurd beat scheduler."
 
+    @t.override
     def handle(self, *args: t.Any, **options: t.Any) -> None:
         absurd_logging.attach_console_handler()
         backend = resolve_backend()

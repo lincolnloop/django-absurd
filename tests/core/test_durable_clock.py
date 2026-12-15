@@ -385,6 +385,7 @@ def test_freezing_without_time_machine_installed_raises(
     """
 
     class BlockTimeMachine(importlib.abc.MetaPathFinder):
+        @t.override
         def find_spec(
             self,
             fullname: str,
@@ -426,6 +427,7 @@ def test_freezing_a_past_instant_without_time_machine_installed_raises(
     """
 
     class BlockTimeMachine(importlib.abc.MetaPathFinder):
+        @t.override
         def find_spec(
             self,
             fullname: str,
