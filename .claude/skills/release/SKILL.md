@@ -135,7 +135,7 @@ section headings in `CHANGELOG.md`.
    this last):
 
    ```bash
-   uv run pre-commit run --all-files
+   prek run --all-files
    git commit -am "chore: changelog for v1.0.0bN"
    git push -u origin changelog-v1.0.0bN && gh pr create --fill
    ```

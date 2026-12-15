@@ -126,9 +126,10 @@ writing or editing any test file. Running the suites:
     for coverage, below. Reach for the bare `uvx --with tox-uv tox` (full Python×Django
     matrix) only when a change could plausibly break on another version, not while
     iterating.
-  - `uv run pre-commit run --all-files` — owns ruff-check, ruff-format, **ty**, and
-    prettier. Never invoke `ruff` or `ty` directly; pre-commit already runs them, and a
-    hand-rolled invocation drifts from the hook's flags and exclusions.
+  - `prek run --all-files` — owns ruff-check, ruff-format, **ty**, and prettier (install
+    once: `uv tool install prek && prek install`). Never invoke `ruff` or `ty` directly;
+    the hooks already run them, and a hand-rolled invocation drifts from the hook's
+    flags and exclusions.
   - Iterating on one file is still `uv run pytest <path> -v`.
 - **Codecov gates the MERGED coverage at 100%** (`codecov.yml`, project + patch status).
   The target is on the project status only, never per-flag: a single flag cannot reach
@@ -177,9 +178,9 @@ writing or editing any test file. Running the suites:
 
 - **Type checking is optional for our users.** They may run mypy, pyright, ty, or
   nothing at all. Downstream projects are under no obligation to type-check.
-- **Our own gate is ty**, run by the pre-commit hook locally and in CI. Its Django
-  support reads models through `django-stubs`, but unlike the mypy plugin it does not
-  type settings, lookup or constructor kwargs, or `values()` rows — tests carry those.
+- **Our own gate is ty**, run by the prek hook locally and in CI. Its Django support
+  reads models through `django-stubs`, but unlike the mypy plugin it does not type
+  settings, lookup or constructor kwargs, or `values()` rows — tests carry those.
 - **Suppress with `# ty: ignore[<rule>]`**, narrowest rule, on the offending line.
   `# type: ignore` does nothing (`respect-type-ignore-comments = false`), and
   `unused-ignore-comment` fails the run once the error stops occurring.
