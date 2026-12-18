@@ -58,13 +58,9 @@ def test_invalid_policy_modes_error(
     capsys: pytest.CaptureFixture[str],
     settings: Settings,
 ) -> None:
-    # Deliberately invalid value, to exercise the check's own rejection at
-    # runtime — CreateQueueOptions' Literal fields don't allow this statically.
-    invalid_queues = t.cast(
-        "dict[str, CreateQueueOptions]",
-        {"q": {"storage_mode": "bogus"}},
+    settings.TASKS = build_tasks_setting(
+        {"q": {"storage_mode": "bogus"}}  # ty: ignore[invalid-argument-type]
     )
-    settings.TASKS = build_tasks_setting(invalid_queues)
     out = run_absurd_check(capsys)
     assert out == (
         "SystemCheckError: System check identified some issues:\n"

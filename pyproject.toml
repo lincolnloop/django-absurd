@@ -196,6 +196,8 @@ respect-type-ignore-comments = false
 extra-paths = ["benchmarks"]
 
 [tool.ty.rules]
+disjoint-cast = "error"
+possibly-unresolved-reference = "error"
 unused-ignore-comment = "error"
 
 # Each example is its own uv project with its own environment.
