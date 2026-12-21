@@ -391,7 +391,7 @@ def get_declared_queues(backend: "AbsurdBackend") -> dict[str, CreateQueueOption
         # Returning {} keeps every caller — checks, the pg_cron models, provisioning —
         # off a dict() TypeError/ValueError that names neither the setting nor the fix.
         return dict(declared) if isinstance(declared, Mapping) else {}
-    return {name: CreateQueueOptions() for name in backend.queues}
+    return {name: CreateQueueOptions() for name in sorted(backend.queues)}
 
 
 def get_absurd_backends() -> dict[str, "AbsurdBackend"]:
