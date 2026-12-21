@@ -102,19 +102,22 @@ class ScheduledTaskCreateForm(ScheduledTaskForm):
         cleaned = super().clean() or {}
         self.instance.enabled = False
         backend = get_absurd_backend()
-        if "task" in cleaned and backend is not None:
-            task_path = cleaned["task"]
-            try:
-                validate_task_path(task_path)
-            except ValidationError as exc:
-                self.add_error("task", exc)
+        if "task" in cleaned:
+            if backend is None:
+                # queue isn't a field here, so Django skips its blank check, and with
+                # no backend nothing resolves one.
+                self.add_error(None, "This field cannot be blank.")
             else:
-                for field, value in build_scheduled_fields(backend, task_path).items():
-                    setattr(self.instance, field, value)
-        # queue isn't a field here, so Django skips its blank check: reject one that
-        # no backend resolved.
-        if not self.instance.queue:
-            self.add_error(None, "This field cannot be blank.")
+                task_path = cleaned["task"]
+                try:
+                    validate_task_path(task_path)
+                except ValidationError as exc:
+                    self.add_error("task", exc)
+                else:
+                    for field, value in build_scheduled_fields(
+                        backend, task_path
+                    ).items():
+                        setattr(self.instance, field, value)
         return cleaned
 
     @t.override
