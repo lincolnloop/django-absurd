@@ -177,10 +177,10 @@ writing or editing any test file. Running the suites:
 
 - **Type checking is optional for our users.** They may run mypy, pyright, ty, or
   nothing at all. Downstream projects are under no obligation to type-check.
-- **Our own gate is ty** (the prek hook, plus the tox `-ty` envs at lowest and highest
-  resolution). Its Django support reads models through `django-stubs`, but unlike the
-  mypy plugin it does not type settings, lookup or constructor kwargs, or `values()`
-  rows — tests carry those.
+- **Our own gate is ty** (the pre-commit hook, plus the tox `-ty` envs at lowest and
+  highest resolution). Its Django support reads models through `django-stubs`, but
+  unlike the mypy plugin it does not type settings, lookup or constructor kwargs, or
+  `values()` rows — tests carry those.
 - **Suppress with `# ty: ignore[<rule>]`**, narrowest rule, on the offending line.
   `# type: ignore` does nothing (`respect-type-ignore-comments = false`), and
   `unused-ignore-comment` fails the run once the error stops occurring.
