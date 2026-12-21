@@ -129,10 +129,6 @@ class ScheduledTask(models.Model):
             validate_pg_cron_schedule(self.cron)
         except ValidationError as exc:
             errors["cron"] = exc.messages
-        # A blank queue is invalid whatever is configured: the add form excludes the
-        # field, so nothing else rejects one when no backend resolved the task's own.
-        if not self.queue:
-            errors["queue"] = ["This field cannot be blank."]
         backend = get_absurd_backend()
         if backend is not None:
             errors.update(self.validate_queue_against_backend(backend))

@@ -111,6 +111,10 @@ class ScheduledTaskCreateForm(ScheduledTaskForm):
             else:
                 for field, value in build_scheduled_fields(backend, task_path).items():
                     setattr(self.instance, field, value)
+        # queue isn't a field here, so Django skips its blank check: reject one that
+        # no backend resolved.
+        if not self.instance.queue:
+            self.add_error(None, "This field cannot be blank.")
         return cleaned
 
     @t.override
