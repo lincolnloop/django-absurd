@@ -8,7 +8,6 @@ import typing as t
 
 import pytest
 from absurd_sdk import CreateQueueOptions
-from bs4 import BeautifulSoup
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
@@ -18,6 +17,7 @@ from django.urls import reverse
 from pytest_django import Settings
 
 from django_absurd.pg_cron.models import ScheduledTask
+from tests.pg_cron import utils
 
 
 class ValidateSubject(t.Protocol):
@@ -169,5 +169,4 @@ def validate_from_admin_post(
     response = client.post(get_change_url(scheduled_task.pk), payload)
     if response.status_code == 302:
         return []
-    soup = BeautifulSoup(response.content, "html.parser")
-    return sorted(item.get_text() for item in soup.select("ul.errorlist li"))
+    return sorted(utils.get_form_errors(response))

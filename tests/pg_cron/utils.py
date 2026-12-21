@@ -11,10 +11,31 @@ import uuid
 
 import psycopg
 import psycopg.sql
+from bs4 import BeautifulSoup, Tag
 from django.db import connections
 
 from django_absurd.connection import open_central_connection, resolve_cron_database
-from tests.utils import make_tasks_settings
+from tests.utils import HasContent, make_tasks_settings
+
+
+def get_form_errors(response: HasContent) -> list[str]:
+    """Every error-list item the rendered admin form shows, in page order."""
+    soup = BeautifulSoup(response.content, "html.parser")
+    return [item.get_text() for item in soup.select("ul.errorlist li")]
+
+
+def get_changelist_rows(response: HasContent) -> list[list[str]]:
+    """Each changelist row's cells as text, a boolean icon read as its alt text."""
+    soup = BeautifulSoup(response.content, "html.parser")
+    return [
+        [read_cell(cell) for cell in row.select("th, td")]
+        for row in soup.select("#result_list tbody tr")
+    ]
+
+
+def read_cell(cell: Tag) -> str:
+    icon = cell.select_one("img")
+    return str(icon.get("alt")) if icon is not None else cell.get_text(strip=True)
 
 
 def fetch_live_database() -> str:
