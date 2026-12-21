@@ -16,7 +16,7 @@ def test_max_attempts_from_decorator(
     be = get_absurd_backends()["default"]
     s = Schedule(name="x", task="tests.tasks.capped", cron="0 2 * * *")
     # capped => @absurd_params(max_attempts=3)
-    assert resolve_spawn_options(be, s.task)["max_attempts"] == 3
+    assert resolve_spawn_options(be, s.task) == {"max_attempts": 3}
 
 
 def test_max_attempts_falls_back_to_backend_default(
@@ -25,4 +25,4 @@ def test_max_attempts_falls_back_to_backend_default(
     settings.TASKS = make_tasks_settings(default_max_attempts=7)
     be = get_absurd_backends()["default"]
     s = Schedule(name="x", task="tests.tasks.add", cron="0 2 * * *")  # no decorator
-    assert resolve_spawn_options(be, s.task)["max_attempts"] == 7  # NOT 5
+    assert resolve_spawn_options(be, s.task) == {"max_attempts": 7}  # NOT 5

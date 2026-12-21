@@ -79,15 +79,18 @@ def test_migrate_syncs_by_default_on_a_real_non_test_database(
     # No SYNC_SCHEDULES_ON_MIGRATE key at all — proves the real shipped default
     # (True), not an explicit True standing in for it.
     migrate_real_db_in_subprocess(sync_on_migrate=None)
-    scheduled_task = ScheduledTask.objects.get(name="nightly", source="s")
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(
-                utils.fetch_live_database(), scheduled_task.source, scheduled_task.name
-            )
+    assert list(ScheduledTask.objects.values_list("source", "name", "task")) == [
+        ("s", "nightly", "tests.pg_cron.tasks.add")
+    ]
+    live_db = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "nightly"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'nightly')",
+            True,
         )
-        is not None
-    )
+    ]
 
 
 def test_migrate_skips_sync_on_a_real_database_when_explicitly_disabled(
@@ -97,7 +100,8 @@ def test_migrate_skips_sync_on_a_real_database_when_explicitly_disabled(
     # yet, so it's silently ignored and sync happens anyway — this assertion fails.
     # GREEN once the guard respects it.
     migrate_real_db_in_subprocess(sync_on_migrate=False)
-    assert not ScheduledTask.objects.filter(name="nightly", source="s").exists()
+    assert list(ScheduledTask.objects.values_list("source", "name")) == []
+    assert utils.fetch_managed_jobs(utils.fetch_live_database()) == []
 
 
 def test_migrate_skips_sync_by_default_on_a_test_database(
@@ -114,7 +118,7 @@ def test_migrate_skips_sync_by_default_on_a_test_database(
     call_command("migrate", verbosity=0)
 
     assert utils.fetch_managed_jobs(utils.fetch_live_database()) == []
-    assert ScheduledTask.objects.filter(source="s").count() == 0
+    assert list(ScheduledTask.objects.values_list("source", "name")) == []
 
 
 def test_migrate_syncs_on_a_test_database_when_explicitly_enabled(
@@ -128,8 +132,13 @@ def test_migrate_syncs_on_a_test_database_when_explicitly_enabled(
     call_command("migrate", verbosity=0)
 
     live_db = utils.fetch_live_database()
-    assert [r[0] for r in utils.fetch_managed_jobs(live_db)] == [
-        catalog.build_jobname(live_db, Source.SETTINGS, "nightly")
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "nightly"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'nightly')",
+            True,
+        )
     ]
 
 
@@ -145,14 +154,11 @@ def test_scheduled_task_create_and_delete_are_unaffected_by_either_setting(
         task="tests.tasks.add",
         cron="0 2 * * *",
     )
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(
-                utils.fetch_live_database(), scheduled_task.source, scheduled_task.name
-            )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(
+            utils.fetch_live_database(), scheduled_task.source, scheduled_task.name
         )
-        is not None
-    )
+    ) == (utils.fetch_live_database(), True)
 
     scheduled_task.delete()
     assert (

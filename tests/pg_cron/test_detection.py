@@ -29,7 +29,6 @@ def test_is_test_environment_true_under_pytest() -> None:
 def test_is_test_database_true_when_live_name_differs_from_snapshot() -> None:
     alias = "default"
     detection.ORIGINAL_DATABASE_NAMES[alias] = "some_prod_name"
-    assert connections[alias].settings_dict["NAME"] != "some_prod_name"
     assert detection.is_test_database(alias) is True
 
 

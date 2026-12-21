@@ -34,7 +34,7 @@ def test_save_emits_job_only_after_commit(
             cron="0 2 * * *",
         )
         assert utils.fetch_cron_job(jobname) is None
-    assert utils.fetch_cron_job(jobname) is not None
+    assert utils.fetch_cron_job(jobname) == (utils.fetch_live_database(), True)
 
 
 def test_central_failure_after_commit_is_swallowed_and_logged(
@@ -52,17 +52,15 @@ def test_central_failure_after_commit_is_swallowed_and_logged(
             task="tests.tasks.add",
             cron="not a valid cron",
         )
-    assert ScheduledTask.objects.filter(pk=scheduled_task.pk).exists()
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "badcron")
+    assert ScheduledTask.objects.filter(pk=scheduled_task.pk).exists() is True
+    assert utils.fetch_managed_jobs(utils.fetch_live_database()) == []
+    assert caplog.record_tuples == [
+        (
+            "django_absurd.pg_cron.signals",
+            logging.WARNING,
+            "pg_cron schedule emission failed after commit",
         )
-        is None
-    )
-    records = [r for r in caplog.records if r.name == "django_absurd.pg_cron.signals"]
-    assert len(records) == 1
-    assert records[0].levelno == logging.WARNING
-    assert records[0].getMessage() == "pg_cron schedule emission failed after commit"
+    ]
 
 
 def test_saving_admin_schedule_schedules_the_job(
@@ -76,11 +74,15 @@ def test_saving_admin_schedule_schedules_the_job(
         cron="0 2 * * *",
         enabled=True,
     )
-    rows = utils.fetch_managed_jobs(utils.fetch_live_database(), source=Source.ADMIN)
-    assert len(rows) == 1
-    _, schedule, _, active = rows[0]
-    assert schedule == "0 2 * * *"
-    assert active is True
+    live_db = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.ADMIN, "nightly"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('a', 'nightly')",
+            True,
+        )
+    ]
 
 
 def test_saving_disabled_admin_schedule_is_inactive(
@@ -94,11 +96,9 @@ def test_saving_disabled_admin_schedule_is_inactive(
         cron="0 2 * * *",
         enabled=False,
     )
-    job = utils.fetch_cron_job(
+    assert utils.fetch_cron_job(
         catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "paused")
-    )
-    assert job is not None
-    assert job[1] is False
+    ) == (utils.fetch_live_database(), False)
 
 
 def test_saving_settings_schedule_also_schedules_the_job(
@@ -113,14 +113,11 @@ def test_saving_settings_schedule_also_schedules_the_job(
         task="tests.tasks.add",
         cron="0 2 * * *",
     )
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(
-                utils.fetch_live_database(), Source.SETTINGS, "via_reconcile"
-            )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(
+            utils.fetch_live_database(), Source.SETTINGS, "via_reconcile"
         )
-        is not None
-    )
+    ) == (utils.fetch_live_database(), True)
 
 
 def test_deleting_admin_schedule_unschedules_the_job(
@@ -134,7 +131,7 @@ def test_deleting_admin_schedule_unschedules_the_job(
         cron="0 2 * * *",
     )
     gone = catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "gone")
-    assert utils.fetch_cron_job(gone) is not None
+    assert utils.fetch_cron_job(gone) == (utils.fetch_live_database(), True)
     scheduled_task.delete()
     assert utils.fetch_cron_job(gone) is None
 
@@ -185,7 +182,7 @@ def test_cross_database_write_is_rejected(
         "writes are not supported."
     )
     # pre_save fires before the INSERT, so no row was persisted
-    assert not ScheduledTask.objects.using("replica").filter(name="wrongdb").exists()
+    assert list(ScheduledTask.objects.using("replica").values_list("name")) == []
 
 
 @pytest.mark.django_db(transaction=True, databases=["default", "replica"])
@@ -206,8 +203,11 @@ def test_cross_database_row_stays_deletable(
             )
         ]
     )
+    assert list(ScheduledTask.objects.using("replica").values_list("name")) == [
+        ("stray",)
+    ]
     ScheduledTask.objects.using("replica").filter(name="stray").delete()  # no raise
-    assert not ScheduledTask.objects.using("replica").filter(name="stray").exists()
+    assert list(ScheduledTask.objects.using("replica").values_list("name")) == []
 
 
 def test_loaddata_schedules_the_job(
@@ -217,9 +217,15 @@ def test_loaddata_schedules_the_job(
     of truth, so a loaded/restored schedule is a live schedule."""
     settings.TASKS = utils.build_pg_cron_tasks({})
     call_command("loaddata", LOADED_SCHEDULE_FIXTURE)
-    assert ScheduledTask.objects.filter(source="a", name="loaded").exists()
-    rows = utils.fetch_managed_jobs(utils.fetch_live_database(), source=Source.ADMIN)
-    assert len(rows) == 1
-    _, schedule, _, active = rows[0]
-    assert schedule == "0 5 * * *"
-    assert active is True
+    assert list(ScheduledTask.objects.values_list("source", "name")) == [
+        ("a", "loaded")
+    ]
+    live_db = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.ADMIN, "loaded"),
+            "0 5 * * *",
+            "select public.django_absurd_run_scheduled('a', 'loaded')",
+            True,
+        )
+    ]

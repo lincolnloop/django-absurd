@@ -50,19 +50,19 @@ REJECTED_BY_BOTH: list[str] = [
 
 @pytest.mark.parametrize("cron", ACCEPTED)
 def test_expression_we_accept_is_accepted_by_pg_cron(cron: str) -> None:
-    assert utils.pg_cron_accepts(cron)
+    assert utils.pg_cron_accepts(cron) is True
 
 
 @pytest.mark.parametrize("cron", REJECTED_BY_BOTH)
 def test_expression_we_reject_is_also_rejected_by_pg_cron(cron: str) -> None:
-    assert not utils.pg_cron_accepts(cron)
+    assert utils.pg_cron_accepts(cron) is False
 
 
 @pytest.mark.parametrize("cron", REJECTED_ONLY_BY_US)
 def test_expression_we_refuse_is_still_accepted_upstream(
     cron: str,
 ) -> None:
-    assert utils.pg_cron_accepts(cron)
+    assert utils.pg_cron_accepts(cron) is True
 
 
 @pytest.mark.parametrize("cron", TOLERATED)
@@ -70,4 +70,4 @@ def test_expression_we_tolerate_is_refused_by_pg_cron(cron: str) -> None:
     # The fourth quadrant: we accept, pg_cron does not. Pinned so the day one of these
     # starts being accepted upstream — or we tighten and stop accepting it — a test
     # says so instead of the set drifting silently.
-    assert not utils.pg_cron_accepts(cron)
+    assert utils.pg_cron_accepts(cron) is False

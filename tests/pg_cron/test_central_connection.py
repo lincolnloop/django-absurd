@@ -1,5 +1,3 @@
-import typing as t
-
 import psycopg
 import pytest
 from django.db import ProgrammingError
@@ -16,8 +14,7 @@ def test_open_central_connection_reaches_central_db(
     settings.TASKS = utils.build_pg_cron_tasks({})
     with connection.open_central_connection("default") as cur:
         cur.execute("select current_database()")
-        row = t.cast("tuple[str]", cur.fetchone())
-    assert row[0] == connection.resolve_cron_database("default")
+        assert cur.fetchone() == ("postgres",)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -30,5 +27,9 @@ def test_open_central_connection_translates_psycopg_errors(
         connection.open_central_connection("default") as cur,
     ):
         cur.execute("select * from this_table_does_not_exist")
-    assert isinstance(excinfo.value.__cause__, psycopg.Error)
-    assert getattr(excinfo.value.__cause__, "sqlstate", None) == "42P01"
+    assert str(excinfo.value) == (
+        'relation "this_table_does_not_exist" does not exist\n'
+        "LINE 1: select * from this_table_does_not_exist\n"
+        "                      ^"
+    )
+    assert type(excinfo.value.__cause__) is psycopg.errors.UndefinedTable

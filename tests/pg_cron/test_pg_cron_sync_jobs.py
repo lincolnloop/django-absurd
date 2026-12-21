@@ -22,13 +22,14 @@ def test_creates_job_with_schedule_and_constant_command(
     sync_crons(get_absurd_backends()["default"])
 
     live_db = utils.fetch_live_database()
-    rows = utils.fetch_managed_jobs(live_db)
-    assert len(rows) == 1
-    jobname, schedule, command, active = rows[0]
-    assert jobname == catalog.build_jobname(live_db, Source.SETTINGS, "a")
-    assert schedule == "0 2 * * *"
-    assert command == "select public.django_absurd_run_scheduled('s', 'a')"
-    assert active is True
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
+    ]
 
 
 def test_sync_is_idempotent(settings: Settings) -> None:
@@ -39,9 +40,14 @@ def test_sync_is_idempotent(settings: Settings) -> None:
     sync_crons(get_absurd_backends()["default"])
 
     live_db = utils.fetch_live_database()
-    rows = utils.fetch_managed_jobs(live_db)
-    assert len(rows) == 1
-    assert rows[0][0] == catalog.build_jobname(live_db, Source.SETTINGS, "a")
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
+    ]
 
 
 def test_prune_removes_undeclared_job_but_keeps_foreign(
@@ -60,22 +66,39 @@ def test_prune_removes_undeclared_job_but_keeps_foreign(
     )
     sync_crons(get_absurd_backends()["default"])
     live_db = utils.fetch_live_database()
-    assert {r[0] for r in utils.fetch_managed_jobs(live_db)} == {
-        catalog.build_jobname(live_db, Source.SETTINGS, "a"),
-        catalog.build_jobname(live_db, Source.SETTINGS, "b"),
-    }
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "b"),
+            "0 3 * * *",
+            "select public.django_absurd_run_scheduled('s', 'b')",
+            True,
+        ),
+    ]
 
     settings.TASKS = utils.build_pg_cron_tasks(
         {"a": {"task": "tests.tasks.add", "cron": "0 2 * * *"}}
     )
     sync_crons(get_absurd_backends()["default"])
-    assert {r[0] for r in utils.fetch_managed_jobs(live_db)} == {
-        catalog.build_jobname(live_db, Source.SETTINGS, "a")
-    }
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
+    ]
 
     with open_central_connection("default") as cur:
-        cur.execute("select count(*) from cron.job where jobname = 'keepme'")
-        assert cur.fetchone() == (1,)
+        cur.execute(
+            "select jobname, schedule, command from cron.job where jobname = 'keepme'"
+        )
+        assert cur.fetchone() == ("keepme", "* * * * *", "select 1")
         cur.execute("select cron.unschedule('keepme')")  # don't leak the foreign job
 
 
@@ -108,9 +131,14 @@ def test_prune_tolerates_already_unscheduled_job(
     )
     sync_crons(get_absurd_backends()["default"])  # no exception
 
-    assert {r[0] for r in utils.fetch_managed_jobs(live_db)} == {
-        catalog.build_jobname(live_db, Source.SETTINGS, "a")
-    }
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
+    ]
 
 
 def test_rearm_reenables_disabled_job(settings: Settings) -> None:
@@ -132,9 +160,14 @@ def test_rearm_reenables_disabled_job(settings: Settings) -> None:
 
     sync_crons(get_absurd_backends()["default"])
 
-    rows = utils.fetch_managed_jobs(live_db)
-    assert len(rows) == 1
-    assert rows[0][3] is True
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
+    ]
 
 
 def test_injection_args_are_quoted_and_schema_survives(
@@ -142,8 +175,8 @@ def test_injection_args_are_quoted_and_schema_survives(
 ) -> None:
     call_command("absurd_sync_queues")
     with connection.cursor() as cur:
-        cur.execute("select to_regnamespace('absurd')")
-        assert cur.fetchone()[0] is not None
+        cur.execute("select to_regnamespace('absurd')::text")
+        assert cur.fetchone() == ("absurd",)
 
     settings.TASKS = utils.build_pg_cron_tasks(
         {
@@ -156,10 +189,16 @@ def test_injection_args_are_quoted_and_schema_survives(
     )
     sync_crons(get_absurd_backends()["default"])
 
-    rows = utils.fetch_managed_jobs(utils.fetch_live_database())
-    assert len(rows) == 1
-    assert rows[0][2] == "select public.django_absurd_run_scheduled('s', 'evil')"
+    live_db = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "evil"),
+            "* * * * *",
+            "select public.django_absurd_run_scheduled('s', 'evil')",
+            True,
+        ),
+    ]
 
     with connection.cursor() as cur:
-        cur.execute("select to_regnamespace('absurd')")
-        assert cur.fetchone()[0] is not None, "absurd schema was dropped by injection"
+        cur.execute("select to_regnamespace('absurd')::text")
+        assert cur.fetchone() == ("absurd",)

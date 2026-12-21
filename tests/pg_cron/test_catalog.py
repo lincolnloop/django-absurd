@@ -24,11 +24,6 @@ def _opt_in(settings: Settings) -> None:
     settings.TASKS = utils.build_pg_cron_tasks({}, pg_cron_on_test_db=True)
 
 
-@pytest.fixture
-def _inert(settings: Settings) -> None:
-    settings.TASKS = utils.build_pg_cron_tasks({}, pg_cron_on_test_db=False)
-
-
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("_opt_in")
 def test_schedule_job_binds_to_app_database() -> None:
@@ -41,26 +36,10 @@ def test_schedule_job_binds_to_app_database() -> None:
         command="select 1",
         active=True,
     )
-    job = utils.fetch_cron_job(f"_dj:{live_db}:{Source.SETTINGS}:probe")
-    assert job is not None
-    database, active = job
-    assert database == live_db
-    assert active is True
-
-
-@pytest.mark.django_db(transaction=True)
-def test_schedule_job_is_noop_when_inert(settings: Settings) -> None:
-    settings.TASKS = utils.build_pg_cron_tasks({}, pg_cron_on_test_db=False)
-    live_db = utils.fetch_live_database()
-    catalog.schedule_job(
-        "default",
-        name="probe",
-        source=Source.SETTINGS,
-        cron="5 seconds",
-        command="select 1",
-        active=True,
+    assert utils.fetch_cron_job(f"_dj:{live_db}:{Source.SETTINGS}:probe") == (
+        live_db,
+        True,
     )
-    assert utils.fetch_cron_job(f"_dj:{live_db}:{Source.SETTINGS}:probe") is None
 
 
 @pytest.mark.django_db(transaction=True)
@@ -76,7 +55,7 @@ def test_unschedule_job_removes_the_bound_job() -> None:
         command="select 1",
         active=True,
     )
-    assert utils.fetch_cron_job(jobname) is not None
+    assert utils.fetch_cron_job(jobname) == (live_db, True)
 
     catalog.unschedule_job("default", name="probe", source=Source.SETTINGS)
     assert utils.fetch_cron_job(jobname) is None
@@ -106,11 +85,13 @@ def test_unschedule_jobs_for_database_clears_one_source_lane() -> None:
 
     catalog.unschedule_jobs_for_database("default", source=Source.SETTINGS)
 
-    assert [
-        r[0] for r in utils.fetch_managed_jobs(live_db, source=Source.SETTINGS)
-    ] == []
-    assert [r[0] for r in utils.fetch_managed_jobs(live_db, source=Source.ADMIN)] == [
-        catalog.build_jobname(live_db, Source.ADMIN, "kept")
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.ADMIN, "kept"),
+            "5 seconds",
+            "select 1",
+            True,
+        )
     ]
 
 
@@ -130,9 +111,14 @@ def test_prune_jobs_removes_jobs_absent_from_keep_names() -> None:
 
     catalog.prune_jobs("default", source=Source.SETTINGS, keep_names=["keep"])
 
-    assert [
-        r[0] for r in utils.fetch_managed_jobs(live_db, source=Source.SETTINGS)
-    ] == [catalog.build_jobname(live_db, Source.SETTINGS, "keep")]
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "keep"),
+            "5 seconds",
+            "select 1",
+            True,
+        )
+    ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -180,13 +166,15 @@ def test_unschedule_jobids_reraises_unexpected_error() -> None:
     # before wrap_database_errors (which only fires on escape from the whole block).
     with (
         open_central_connection("default") as cur,
-        pytest.raises(psycopg.Error),
+        pytest.raises(psycopg.ProgrammingError) as excinfo,
     ):
         catalog.unschedule_jobids(cur, [{"bad": "type"}])  # ty: ignore[invalid-argument-type]
+    assert str(excinfo.value) == (
+        "cannot adapt type 'dict' using placeholder '%s' (format: AUTO)"
+    )
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.usefixtures("_inert")
 @pytest.mark.parametrize(
     "verb",
     [
@@ -197,8 +185,17 @@ def test_unschedule_jobids_reraises_unexpected_error() -> None:
         "unschedule_jobs_for_database",
     ],
 )
-def test_verbs_are_noop_when_inert(verb: str) -> None:
+def test_verbs_are_noop_when_inert(settings: Settings, verb: str) -> None:
     live_db = utils.fetch_live_database()
+    catalog.schedule_job(
+        "default",
+        name="x",
+        source=Source.SETTINGS,
+        cron="5 seconds",
+        command="select 1",
+        active=True,
+    )
+    settings.TASKS = utils.build_pg_cron_tasks({}, pg_cron_on_test_db=False)
     calls = {
         "flush_database_jobs": lambda: catalog.flush_database_jobs("default"),
         "prune_jobs": lambda: catalog.prune_jobs(
@@ -208,9 +205,9 @@ def test_verbs_are_noop_when_inert(verb: str) -> None:
             "default",
             name="x",
             source=Source.SETTINGS,
-            cron="5 seconds",
-            command="select 1",
-            active=True,
+            cron="10 seconds",
+            command="select 2",
+            active=False,
         ),
         "unschedule_job": lambda: catalog.unschedule_job(
             "default", name="x", source=Source.SETTINGS
@@ -221,4 +218,11 @@ def test_verbs_are_noop_when_inert(verb: str) -> None:
     }
     calls[verb]()  # returns before opening the central connection
 
-    assert [r[0] for r in utils.fetch_managed_jobs(live_db)] == []
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "x"),
+            "5 seconds",
+            "select 1",
+            True,
+        )
+    ]

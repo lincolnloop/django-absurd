@@ -51,5 +51,4 @@ def test_e2e_sync_fire_worker_assert_payload(
 
     dj_absurd.drain()
 
-    payload = Payload.objects.filter(data="e2e").first()
-    assert payload is not None, "Payload row with data='e2e' was not created"
+    assert list(Payload.objects.values_list("data", flat=True)) == ["e2e"]

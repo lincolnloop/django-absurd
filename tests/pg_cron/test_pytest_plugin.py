@@ -19,12 +19,9 @@ def test_flush_absurd_state_drop_schema_true_scopes_to_this_database(
     ScheduledTask.objects.create(
         source="a", name="direct", task="tests.tasks.add", cron="0 2 * * *"
     )
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "direct")
-        )
-        is not None
-    )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "direct")
+    ) == (utils.fetch_live_database(), True)
     with open_central_connection("default") as cur:
         cur.execute(
             "select cron.schedule(%s, %s, %s)",
@@ -34,7 +31,7 @@ def test_flush_absurd_state_drop_schema_true_scopes_to_this_database(
     try:
         flush_absurd_state(drop_schema=True)
 
-        assert not ScheduledTask.objects.filter(name="direct", source="a").exists()
+        assert list(ScheduledTask.objects.values_list("source", "name")) == []
         assert (
             utils.fetch_cron_job(
                 catalog.build_jobname(
@@ -45,9 +42,11 @@ def test_flush_absurd_state_drop_schema_true_scopes_to_this_database(
         )
         with open_central_connection("default") as cur:
             cur.execute(
-                "select jobname from cron.job where jobname = %s", ["unrelated_job"]
+                "select jobname, schedule, command from cron.job where jobname = %s",
+                ["unrelated_job"],
             )
-            assert cur.fetchone() is not None  # scoped: the unrelated job survives
+            # scoped: the unrelated job survives
+            assert cur.fetchone() == ("unrelated_job", "0 3 * * *", "select 1")
     finally:
         with open_central_connection("default") as cur:
             cur.execute("select cron.unschedule('unrelated_job')")  # don't leak it
@@ -65,10 +64,13 @@ def test_flush_absurd_state_drop_schema_false_scopes_to_owned_jobs_only(
             "select cron.schedule(%s, %s, %s)",
             ["unrelated_job", "0 3 * * *", "select 1"],
         )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "direct")
+    ) == (utils.fetch_live_database(), True)
 
     flush_absurd_state()
 
-    assert not ScheduledTask.objects.filter(name="direct", source="a").exists()
+    assert list(ScheduledTask.objects.values_list("source", "name")) == []
     assert (
         utils.fetch_cron_job(
             catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "direct")
@@ -77,24 +79,18 @@ def test_flush_absurd_state_drop_schema_false_scopes_to_owned_jobs_only(
     )
     with open_central_connection("default") as cur:
         cur.execute(
-            "select jobname from cron.job where jobname = %s", ["unrelated_job"]
+            "select jobname, schedule, command from cron.job where jobname = %s",
+            ["unrelated_job"],
         )
-        assert cur.fetchone() is not None  # scoped: the unrelated job survives
+        # scoped: the unrelated job survives
+        assert cur.fetchone() == ("unrelated_job", "0 3 * * *", "select 1")
         cur.execute("select cron.unschedule('unrelated_job')")  # don't leak it
 
 
 def test_flush_absurd_state_drop_schema_false_never_touches_job_run_details() -> None:
-    # runid is left to its default nextval (not hardcoded) and the count assertion is
-    # relative (not absolute) — job_run_details is a global, cluster-wide pg_cron audit
-    # table with no autouse cleanup anywhere in this project (deliberately, since
-    # drop_schema=False must never touch it); a hardcoded runid or an absolute-count
-    # assertion breaks the moment this test (or the suite) runs more than once against
-    # the same --reuse-db database.
+    # job_run_details is cluster-wide and shared with parallel workers, so the inserted
+    # row is read back by its default-assigned runid rather than counted.
     with open_central_connection("default") as cur:
-        cur.execute("select count(*) from cron.job_run_details")
-        count_row = cur.fetchone()
-        assert count_row is not None
-        before = count_row[0]
         cur.execute(
             "insert into cron.job_run_details (jobid, job_pid, database,"
             " username, command, status, return_message, start_time, end_time)"
@@ -109,8 +105,12 @@ def test_flush_absurd_state_drop_schema_false_never_touches_job_run_details() ->
         flush_absurd_state()
 
         with open_central_connection("default") as cur:
-            cur.execute("select count(*) from cron.job_run_details")
-            assert cur.fetchone() == (before + 1,)  # untouched
+            cur.execute(
+                "select jobid, database, command, status from cron.job_run_details "
+                "where runid = %s",
+                [runid],
+            )
+            assert cur.fetchone() == (0, "postgres", "select 1", "succeeded")
     finally:
         with open_central_connection("default") as cur:
             cur.execute("delete from cron.job_run_details where runid = %s", [runid])

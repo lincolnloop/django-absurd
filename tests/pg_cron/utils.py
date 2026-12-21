@@ -15,6 +15,7 @@ from bs4 import BeautifulSoup, Tag
 from django.db import connections
 
 from django_absurd.connection import open_central_connection, resolve_cron_database
+from django_absurd.pg_cron.models import ScheduledTask
 from tests.utils import HasContent, make_tasks_settings
 
 
@@ -36,6 +37,15 @@ def get_changelist_rows(response: HasContent) -> list[list[str]]:
 def read_cell(cell: Tag) -> str:
     icon = cell.select_one("img")
     return str(icon.get("alt")) if icon is not None else cell.get_text(strip=True)
+
+
+def fetch_scheduled_tasks() -> list[dict[str, t.Any]]:
+    """Every ScheduledTask row as a dict of its columns, ordered by (source, name),
+    without the sequence-assigned pk."""
+    return [
+        {column: value for column, value in row.items() if column != "id"}
+        for row in ScheduledTask.objects.order_by("source", "name").values()
+    ]
 
 
 def fetch_live_database() -> str:

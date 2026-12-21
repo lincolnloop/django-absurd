@@ -57,11 +57,23 @@ def test_reconcile_creates_owned_cron_jobs_under_pg_cron(
     run_cron_sync()
 
     live_db = utils.fetch_live_database()
-    assert [r[0] for r in utils.fetch_managed_jobs(live_db)] == [
-        catalog.build_jobname(live_db, Source.SETTINGS, "a"),
-        catalog.build_jobname(live_db, Source.SETTINGS, "b"),
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "b"),
+            "0 3 * * *",
+            "select public.django_absurd_run_scheduled('s', 'b')",
+            True,
+        ),
     ]
-    assert ScheduledTask.objects.filter(source="s").count() == 2
+    assert list(
+        ScheduledTask.objects.order_by("name").values_list("source", "name")
+    ) == [("s", "a"), ("s", "b")]
 
 
 def test_reconcile_emits_jobs_for_admin_rows_created_without_signal(
@@ -92,11 +104,15 @@ def test_reconcile_emits_jobs_for_admin_rows_created_without_signal(
 
     run_cron_sync()
 
-    rows = utils.fetch_managed_jobs(utils.fetch_live_database(), source=Source.ADMIN)
-    assert len(rows) == 1
-    _, schedule, _, active = rows[0]
-    assert schedule == "0 3 * * *"
-    assert active is True
+    live_db = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.ADMIN, "seeded"),
+            "0 3 * * *",
+            "select public.django_absurd_run_scheduled('a', 'seeded')",
+            True,
+        ),
+    ]
 
 
 def test_reconcile_admin_rows_is_idempotent(
@@ -121,12 +137,14 @@ def test_reconcile_admin_rows_is_idempotent(
     run_cron_sync()
 
     live_db = utils.fetch_live_database()
-    jobs = utils.fetch_managed_jobs(live_db, source=Source.ADMIN)
-    assert len(jobs) == 1
-    jobname, schedule, _, active = jobs[0]
-    assert jobname == catalog.build_jobname(live_db, Source.ADMIN, "seeded")
-    assert schedule == "0 3 * * *"
-    assert active is True
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.ADMIN, "seeded"),
+            "0 3 * * *",
+            "select public.django_absurd_run_scheduled('a', 'seeded')",
+            True,
+        ),
+    ]
 
 
 def test_reconcile_prunes_owned_settings_job_whose_row_vanished(
@@ -144,14 +162,9 @@ def test_reconcile_prunes_owned_settings_job_whose_row_vanished(
         task="tests.tasks.add",
         cron="0 2 * * *",
     ).schedule_pg_cron_job()
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(
-                utils.fetch_live_database(), Source.SETTINGS, "orphan"
-            )
-        )
-        is not None
-    )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(utils.fetch_live_database(), Source.SETTINGS, "orphan")
+    ) == (utils.fetch_live_database(), True)
 
     run_cron_sync()
 
@@ -178,12 +191,9 @@ def test_reconcile_prunes_admin_job_whose_row_vanished(
         task="tests.tasks.add",
         cron="0 3 * * *",
     ).schedule_pg_cron_job()
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "orphan")
-        )
-        is not None
-    )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "orphan")
+    ) == (utils.fetch_live_database(), True)
 
     run_cron_sync()
 
@@ -247,43 +257,70 @@ def test_reconcile_survives_missing_scheduledtask_table(
         with connection.schema_editor() as editor:
             editor.create_model(ScheduledTask)
 
-    records = [r for r in caplog.records if r.name == "django_absurd.pg_cron.apps"]
-    assert len(records) == 1
-    assert records[0].levelno == logging.WARNING
-    assert records[0].getMessage() == "skipped cron reconcile for backend 'default'"
+    assert caplog.record_tuples == [
+        (
+            "django_absurd.pg_cron.apps",
+            logging.WARNING,
+            "skipped cron reconcile for backend 'default'",
+        )
+    ]
 
 
 def test_reconcile_skips_on_malformed_schedule_spec(
+    caplog: pytest.LogCaptureFixture,
     settings: Settings,
 ) -> None:
     settings.TASKS = utils.build_pg_cron_tasks({"broken": {}})  # no task/cron keys
 
-    reconcile_crons_after_migrate(
-        sender=apps.get_app_config("django_absurd_pg_cron")
-    )  # must NOT raise
+    with caplog.at_level(logging.WARNING, logger="django_absurd"):
+        reconcile_crons_after_migrate(
+            sender=apps.get_app_config("django_absurd_pg_cron")
+        )  # must NOT raise
 
-    assert utils.fetch_managed_jobs(utils.fetch_live_database()) == []
+    assert caplog.record_tuples == [
+        (
+            "django_absurd.pg_cron.apps",
+            logging.WARNING,
+            "skipped cron reconcile for backend 'default'",
+        )
+    ]
 
 
 def test_reconcile_skips_on_bad_dotted_path(
+    caplog: pytest.LogCaptureFixture,
     settings: Settings,
 ) -> None:
     settings.TASKS = utils.build_pg_cron_tasks(
         {"a": {"task": "tests.tasks.does_not_exist", "cron": "0 2 * * *"}}
     )
 
-    reconcile_crons_after_migrate(
-        sender=apps.get_app_config("django_absurd_pg_cron")
-    )  # must NOT raise
+    with caplog.at_level(logging.WARNING, logger="django_absurd"):
+        reconcile_crons_after_migrate(
+            sender=apps.get_app_config("django_absurd_pg_cron")
+        )  # must NOT raise
 
-    assert utils.fetch_managed_jobs(utils.fetch_live_database()) == []
+    assert caplog.record_tuples == [
+        (
+            "django_absurd.pg_cron.apps",
+            logging.WARNING,
+            "skipped cron reconcile for backend 'default'",
+        )
+    ]
 
 
 def test_pg_cron_app_registered_after_core() -> None:
     # post_migrate receivers fire in INSTALLED_APPS order; reconcile must run
     # after core queue provisioning, so the app must be listed after the core app.
-    labels = [config.label for config in apps.get_app_configs()]
-    assert labels.index("django_absurd") < labels.index("django_absurd_pg_cron")
+    assert [config.label for config in apps.get_app_configs()] == [
+        "admin",
+        "contenttypes",
+        "auth",
+        "sessions",
+        "messages",
+        "django_absurd",
+        "tests",
+        "django_absurd_pg_cron",
+    ]
 
 
 def test_migrate_provisions_queues_and_reconciles_crons(
@@ -295,12 +332,17 @@ def test_migrate_provisions_queues_and_reconciles_crons(
 
     call_command("migrate", verbosity=0)
 
-    assert set(get_absurd_client().list_queues()) == {"default", "other", "reports"}
+    assert sorted(get_absurd_client().list_queues()) == ["default", "other", "reports"]
     live_db = utils.fetch_live_database()
-    assert [r[0] for r in utils.fetch_managed_jobs(live_db)] == [
-        catalog.build_jobname(live_db, Source.SETTINGS, "a")
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
     ]
-    assert ScheduledTask.objects.filter(source="s").count() == 1
+    assert list(ScheduledTask.objects.values_list("source", "name")) == [("s", "a")]
 
 
 def test_reconcile_emits_migrate_stdout_on_sync(
@@ -310,12 +352,15 @@ def test_reconcile_emits_migrate_stdout_on_sync(
         {"a": {"task": "tests.tasks.add", "cron": "0 2 * * *"}}
     )
     buf = StringIO()
-    reconcile_crons_after_migrate(
-        sender=apps.get_app_config("django_absurd_pg_cron"), verbosity=1, stdout=buf
+    call_command("migrate", "django_absurd_pg_cron", verbosity=1, stdout=buf)
+    assert buf.getvalue() == (
+        "Operations to perform:\n"
+        "  Apply all migrations: django_absurd_pg_cron\n"
+        "Running migrations:\n"
+        "  No migrations to apply.\n"
+        "Reconciling pg_cron schedules (default):\n"
+        "  Scheduled 1\n"
     )
-    out = buf.getvalue()
-    assert "Reconciling pg_cron schedules (default):" in out
-    assert "Scheduled 1" in out
 
 
 def test_reconcile_is_quiet_on_noop_migrate(
@@ -330,10 +375,13 @@ def test_reconcile_is_quiet_on_noop_migrate(
         sender=apps.get_app_config("django_absurd_pg_cron")
     )  # first run creates the row + job
     buf = StringIO()
-    reconcile_crons_after_migrate(
-        sender=apps.get_app_config("django_absurd_pg_cron"), verbosity=1, stdout=buf
+    call_command("migrate", "django_absurd_pg_cron", verbosity=1, stdout=buf)
+    assert buf.getvalue() == (
+        "Operations to perform:\n"
+        "  Apply all migrations: django_absurd_pg_cron\n"
+        "Running migrations:\n"
+        "  No migrations to apply.\n"
     )
-    assert buf.getvalue() == ""
 
 
 def test_reconcile_emits_prune_line_on_sync(
@@ -345,12 +393,15 @@ def test_reconcile_emits_prune_line_on_sync(
     reconcile_crons_after_migrate(sender=apps.get_app_config("django_absurd_pg_cron"))
     settings.TASKS = utils.build_pg_cron_tasks({})
     buf = StringIO()
-    reconcile_crons_after_migrate(
-        sender=apps.get_app_config("django_absurd_pg_cron"), verbosity=1, stdout=buf
+    call_command("migrate", "django_absurd_pg_cron", verbosity=1, stdout=buf)
+    assert buf.getvalue() == (
+        "Operations to perform:\n"
+        "  Apply all migrations: django_absurd_pg_cron\n"
+        "Running migrations:\n"
+        "  No migrations to apply.\n"
+        "Reconciling pg_cron schedules (default):\n"
+        "  Pruned 1\n"
     )
-    out = buf.getvalue()
-    assert "Reconciling pg_cron schedules (default):" in out
-    assert "Pruned 1" in out
 
 
 def test_reconcile_warns_on_none_task_path(
@@ -364,9 +415,13 @@ def test_reconcile_warns_on_none_task_path(
         reconcile_crons_after_migrate(
             sender=apps.get_app_config("django_absurd_pg_cron")
         )
-    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
-    assert len(warnings) == 1
-    assert warnings[0].getMessage() == "skipped cron reconcile for backend 'default'"
+    assert caplog.record_tuples == [
+        (
+            "django_absurd.pg_cron.apps",
+            logging.WARNING,
+            "skipped cron reconcile for backend 'default'",
+        )
+    ]
 
 
 def test_reconcile_warns_on_string_kwargs(
@@ -380,6 +435,10 @@ def test_reconcile_warns_on_string_kwargs(
         reconcile_crons_after_migrate(
             sender=apps.get_app_config("django_absurd_pg_cron")
         )
-    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
-    assert len(warnings) == 1
-    assert warnings[0].getMessage() == "skipped cron reconcile for backend 'default'"
+    assert caplog.record_tuples == [
+        (
+            "django_absurd.pg_cron.apps",
+            logging.WARNING,
+            "skipped cron reconcile for backend 'default'",
+        )
+    ]
