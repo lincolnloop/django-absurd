@@ -98,10 +98,7 @@ def test_worker_starts_a_later_task_while_a_slow_one_still_runs() -> None:
 
     asyncio.run(drive())
 
-    assert STARTED["fast-2"].is_set(), (
-        "the worker never started the third task while the slow one still ran: "
-        f"started {ORDER}"
-    )
+    assert ORDER == ["slow", "fast-1", "fast-2"]
 
 
 def test_concurrency_one_runs_a_claimed_batch_in_order() -> None:
@@ -136,12 +133,14 @@ def test_concurrency_one_runs_a_claimed_batch_in_order() -> None:
     assert ORDER == ["first", "second", "third"]
 
 
-def test_stopping_lets_in_flight_work_finish_and_claims_nothing_new() -> None:
+def test_stopping_lets_in_flight_work_finish_and_claims_nothing_new(
+    dj_absurd: AbsurdTestRuntime,
+) -> None:
     call_command("absurd_sync_queues")
     arm_events("slow", "unclaimed")
 
     hold_until_released.enqueue("slow")
-    record_started.enqueue("unclaimed")
+    unclaimed = record_started.enqueue("unclaimed")
 
     async def drive() -> None:
         stop = asyncio.Event()
@@ -160,7 +159,7 @@ def test_stopping_lets_in_flight_work_finish_and_claims_nothing_new() -> None:
     asyncio.run(drive())
 
     assert ORDER == ["slow"]
-    assert not STARTED["unclaimed"].is_set()
+    assert dj_absurd.get_result(unclaimed.id).state == "pending"
 
 
 def test_stopping_at_concurrency_above_one_still_finishes_an_in_flight_run(

@@ -102,9 +102,11 @@ def test_cleanup_deletes_aged_terminal_tasks(
     assert result == [
         {"queue_name": "default", "tasks_deleted": 1, "events_deleted": 0}
     ]
-    records = [r for r in caplog.records if r.name == "django_absurd.cleanup"]
-    assert len(records) == 1
-    assert records[0].getMessage() == "cleanup removed rows: default: tasks=1 events=0"
+    assert [
+        (r.levelname, r.getMessage())
+        for r in caplog.records
+        if r.name == "django_absurd.cleanup"
+    ] == [("INFO", "cleanup removed rows: default: tasks=1 events=0")]
 
 
 def test_cleanup_skips_non_terminal_tasks(
@@ -386,4 +388,4 @@ def test_beat_fires_cleanup_and_task_same_slot(
         ]
         # the scheduled task fired the same tick: run it and assert its side effect
         drain()
-        assert Group.objects.filter(name="fired").exists()
+        assert list(Group.objects.values_list("name", flat=True)) == ["fired"]

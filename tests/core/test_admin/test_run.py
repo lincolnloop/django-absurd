@@ -1,3 +1,4 @@
+import json
 import typing as t
 
 import pytest
@@ -55,7 +56,7 @@ def test_changelist_orders_newest_run_first(
     ]
     newer_key = run_for(newer).natural_key
     older_key = run_for(older).natural_key
-    assert keys.index(newer_key) < keys.index(older_key)
+    assert keys == [newer_key, older_key]
 
 
 def test_changelist_filtered_to_task(
@@ -89,8 +90,8 @@ def test_detail_groups_fields_into_fieldsets(
     run_obj = run_model.objects.first()
     response = client.get(change_url(run_obj.natural_key))
     soup = parse_html(response)
-    legends = {h.get_text(strip=True) for h in soup.select("h2.fieldset-heading")}
-    assert {"Claim", "Timing", "Event", "Result"} <= legends
+    legends = [h.get_text(strip=True) for h in soup.select("h2.fieldset-heading")]
+    assert legends == ["Claim", "Timing", "Event", "Result"]
 
 
 def test_changelist_and_detail_survive_indefinite_available_at(
@@ -132,8 +133,13 @@ def test_detail_shows_failure_reason(
     soup = parse_html(response)
     failure = soup.select_one(".field-failure_reason .readonly")
     assert failure is not None
-    text = failure.get_text()
-    assert "boom" in text or "ValueError" in text
+    failure_reason = json.loads(failure.get_text())
+    # The traceback embeds install paths and version-specific carets; only its last
+    # line is the same on every machine.
+    assert {
+        **failure_reason,
+        "traceback": failure_reason["traceback"].splitlines()[-1],
+    } == {"name": "ValueError", "message": "boom", "traceback": "ValueError: boom"}
 
 
 def test_state_filter_lists_all_states_with_no_rows(

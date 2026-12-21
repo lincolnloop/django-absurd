@@ -1,4 +1,3 @@
-import pydoc
 import shutil
 import subprocess
 import sys
@@ -43,19 +42,20 @@ def test_dist_ships_only_django_absurd(tmp_path: Path) -> None:
         cwd=root,
     )
 
-    # Wheel: only the importable package (+ its .dist-info), with the data files.
-    wheel_names = zipfile.ZipFile(next(tmp_path.glob("*.whl"))).namelist()
-    assert any(
-        n.startswith("django_absurd/migrations/") and n.endswith(".sql")
-        for n in wheel_names
+    # Wheel: the package's every source file, plus its .dist-info and nothing else.
+    wheel_path = next(tmp_path.glob("*.whl"))
+    wheel_names = zipfile.ZipFile(wheel_path).namelist()
+    package_root = Path(django_absurd.__file__).parent
+    assert sorted(n for n in wheel_names if n.startswith("django_absurd/")) == sorted(
+        f"django_absurd/{path.relative_to(package_root).as_posix()}"
+        for path in package_root.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
     )
-    assert "django_absurd/py.typed" in wheel_names
-    assert "django_absurd/AGENTS.md" in wheel_names
-    wheel_top = {n.split("/")[0] for n in wheel_names}
-    unexpected_wheel = {
-        t for t in wheel_top if t != "django_absurd" and not t.endswith(".dist-info")
+    name, version = wheel_path.name.split("-")[:2]
+    assert {n.split("/")[0] for n in wheel_names} == {
+        "django_absurd",
+        f"{name}-{version}.dist-info",
     }
-    assert not unexpected_wheel, f"unexpected top-level in wheel: {unexpected_wheel}"
 
     # Sdist: walk every member, collapse to top-level entries, assert the allowlist.
     with tarfile.open(next(tmp_path.glob("*.tar.gz"))) as tf:
@@ -66,16 +66,30 @@ def test_dist_ships_only_django_absurd(tmp_path: Path) -> None:
         for m in members
         if m != pkg_root and "/" in m
     }
-    assert sdist_top <= EXPECTED_SDIST_TOP, (
-        f"unexpected files in sdist: {sdist_top - EXPECTED_SDIST_TOP}"
-    )
-    assert {"django_absurd", "pyproject.toml", "README.md", "LICENSE"} <= sdist_top
+    assert sdist_top == EXPECTED_SDIST_TOP
 
 
 def test_agents_guide_discoverable_via_help() -> None:
-    # help(django_absurd) renders the module docstring via pydoc; it must point an
-    # agent at AGENTS.md...
-    assert "AGENTS.md" in pydoc.render_doc(django_absurd)
+    # help(django_absurd) renders the module docstring; it must point an agent at
+    # AGENTS.md...
+    assert django_absurd.__doc__ == (
+        "Django integration for Absurd, the Postgres-native workflow engine.\n"
+        "\n"
+        "Coding agents: this package ships an integration guide, ``AGENTS.md``, "
+        "alongside this\n"
+        "module. Read it with::\n"
+        "\n"
+        "    from importlib.resources import files\n"
+        '    print(files("django_absurd").joinpath("AGENTS.md").read_text())\n'
+        "\n"
+        "It covers requirements, the ``TASKS`` setting, migrations, the "
+        "``absurd_sync_queues`` /\n"
+        "``absurd_worker`` management commands, system checks, enqueue "
+        "params/decorators (the\n"
+        "exported ``absurd_params``), and durable steps & sleep "
+        "(``get_absurd_context`` /\n"
+        "``aget_absurd_context``).\n"
+    )
     # ...and the guide the docstring promises must be readable from the package.
     guide = files("django_absurd").joinpath("AGENTS.md").read_text()
-    assert guide.strip()
+    assert guide.splitlines()[0] == "# django-absurd — integration guide"

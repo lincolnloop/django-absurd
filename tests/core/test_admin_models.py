@@ -42,7 +42,7 @@ def test_models_absent_from_global_registry() -> None:
         for m in global_apps.get_models()
         if m._meta.app_label == "django_absurd"
     }
-    assert "Task" not in names
+    assert names == {"Queue"}
 
 
 def test_model_str_is_the_natural_key() -> None:
@@ -64,7 +64,7 @@ def test_run_has_task_fk_for_inlining_and_task_id_is_unique() -> None:
     assert t.cast("t.Any", fk).db_constraint is False
     # required as the FK target
     task_id_field = t.cast("Field[t.Any, t.Any]", tasks._meta.get_field("task_id"))
-    assert task_id_field.unique
+    assert task_id_field.unique is True
 
 
 def test_build_admin_model_is_idempotent() -> None:

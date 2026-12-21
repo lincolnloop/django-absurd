@@ -6,7 +6,7 @@ import pytest
 from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.db import connections, transaction
-from django.tasks import TaskResultStatus, task
+from django.tasks import Task, TaskResultStatus, task
 from django.tasks.exceptions import InvalidTask
 from pytest_django import Settings
 
@@ -19,7 +19,6 @@ from django_absurd.exceptions import (
 )
 from django_absurd.models import Queue
 from django_absurd.queues import get_absurd_client
-from django_absurd.tasks import AbsurdTask
 from tests import tasks, utils
 
 if t.TYPE_CHECKING:
@@ -52,7 +51,7 @@ def test_a_plain_task_routed_in_keeps_its_decorator_default() -> None:
     # this reaches enqueue as a bare Task — the getattr branch, not the field branch.
     call_command("absurd_sync_queues")
     routed = add_on_immediate_backend.using(backend="default")
-    assert not isinstance(routed, AbsurdTask)
+    assert type(routed) is Task
     routed.enqueue(1, 2)
     register_jsonb_loader(connections["default"].connection)
     claimed = get_absurd_client().claim_tasks(batch_size=1)
@@ -62,17 +61,16 @@ def test_a_plain_task_routed_in_keeps_its_decorator_default() -> None:
 def test_enqueue_lands_and_returns_taskresult() -> None:
     call_command("absurd_sync_queues")
     result = tasks.add.enqueue(1, 2)
-    assert isinstance(result.id, str)
-    assert result.id
     assert result.status == TaskResultStatus.READY
     assert result.args == [1, 2]
     assert result.kwargs == {}
     assert result.backend == "default"
     register_jsonb_loader(connections["default"].connection)
     claimed = get_absurd_client().claim_tasks(batch_size=1)
-    assert len(claimed) == 1
-    assert claimed[0]["task_name"] == "tests.tasks.add"
-    assert claimed[0]["params"] == {"args": [1, 2], "kwargs": {}}
+    assert [(c["task_name"], c["params"]) for c in claimed] == [
+        ("tests.tasks.add", {"args": [1, 2], "kwargs": {}})
+    ]
+    assert result.id == f"default:{claimed[0]['task_id']}"
 
 
 def test_enqueue_preserves_kwargs() -> None:
@@ -110,7 +108,10 @@ def test_aenqueue_lands() -> None:
     call_command("absurd_sync_queues")
     asyncio.run(tasks.add.aenqueue(1, 2))
     register_jsonb_loader(connections["default"].connection)
-    assert len(get_absurd_client().claim_tasks(batch_size=1)) == 1
+    claimed = get_absurd_client().claim_tasks(batch_size=1)
+    assert [(c["task_name"], c["params"]) for c in claimed] == [
+        ("tests.tasks.add", {"args": [1, 2], "kwargs": {}})
+    ]
 
 
 def test_enqueue_to_an_unprovisioned_queue_refuses() -> None:
@@ -237,8 +238,9 @@ def test_idempotency_key_dedups() -> None:
     claimed = get_absurd_client().claim_tasks(
         batch_size=10
     )  # batch>1 to catch a dup row
-    assert len(claimed) == 1
-    assert claimed[0]["params"] == {"args": [1, 2], "kwargs": {}}
+    assert [(c["task_name"], c["params"]) for c in claimed] == [
+        ("tests.tasks.add", {"args": [1, 2], "kwargs": {}})
+    ]
 
 
 def test_spawn_params_not_passed_to_task_func() -> None:

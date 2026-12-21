@@ -43,7 +43,10 @@ def test_union_spans_queues_and_filters() -> None:
         "default",
     )
     tasks_model: t.Any = build_admin_model(TASKS_SPEC)
-    assert {row.queue for row in tasks_model.objects.all()} == {"default", "other"}
+    assert sorted(row.queue for row in tasks_model.objects.all()) == [
+        "default",
+        "other",
+    ]
     assert tasks_model.objects.filter(queue="other").count() == 1
 
 
@@ -59,8 +62,8 @@ def test_jsonb_decodes_and_pk_prefixed() -> None:
         queue="default",
         task_name="tests.tasks.add",
     ).first()
-    assert isinstance(row.params, dict)
-    assert row.natural_key.startswith("default:")
+    assert row.params == {"args": [2, 3], "kwargs": {}}
+    assert row.natural_key == f"default:{row.task_id}"
 
 
 def test_composite_pk_detail_lookup() -> None:
@@ -93,4 +96,4 @@ def test_rebuild_after_drop_excludes_queue() -> None:
         "default",
     )
     tasks_model: t.Any = build_admin_model(TASKS_SPEC)
-    assert {row.queue for row in tasks_model.objects.all()} == {"default"}
+    assert [row.queue for row in tasks_model.objects.all()] == ["default"]

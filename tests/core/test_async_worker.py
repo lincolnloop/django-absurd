@@ -96,7 +96,9 @@ def test_full_async_workflow_aenqueue_to_aget_result() -> None:
     utils.run_absurd_worker()
     got = asyncio.run(get_absurd_backends()["default"].aget_result(r.id))
     assert got.status == TaskResultStatus.SUCCESSFUL
-    assert Payload.objects.filter(pk=got.return_value).exists()
+    assert list(Payload.objects.values_list("pk", "data")) == [
+        (got.return_value, {"full": "async", "n": [1, 2]})
+    ]
 
 
 def test_sync_and_async_in_one_worker_run(dj_absurd: AbsurdTestRuntime) -> None:

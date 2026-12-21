@@ -36,11 +36,11 @@ def test_changelist(admin_user: AbstractBaseUser, client: Client) -> None:
     client.force_login(t.cast("User", admin_user))
     response = client.get(CHANGELIST)
     soup = parse_html(response)
-    names = {
+    names = [
         t.cast("Tag", r.select_one(".field-checkpoint_name")).get_text(strip=True)
         for r in result_rows(soup)
-    }
-    assert "cp1" in names
+    ]
+    assert names == ["cp1"]
 
 
 def test_changelist_orders_newest_task_and_name_first(
@@ -55,16 +55,15 @@ def test_changelist_orders_newest_task_and_name_first(
     client.force_login(t.cast("User", admin_user))
     response = client.get(CHANGELIST)
     soup = parse_html(response)
-    assert soup.select_one("th.column-checkpoint_name.sorted.descending") is not None
     keys = [
         t.cast("Tag", r.select_one(".field-natural_key")).get_text(strip=True)
         for r in result_rows(soup)
     ]
-    assert (
-        keys.index(f"default:{newer}:zzz")
-        < keys.index(f"default:{newer}:aaa")
-        < keys.index(f"default:{older}:cp")
-    )
+    assert keys == [
+        f"default:{newer}:zzz",
+        f"default:{newer}:aaa",
+        f"default:{older}:cp",
+    ]
 
 
 def test_detail_with_nasty_name(admin_user: AbstractBaseUser, client: Client) -> None:

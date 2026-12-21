@@ -1,4 +1,6 @@
 import logging
+import pathlib
+import re
 
 import pytest
 from absurd_sdk import RetryStrategy
@@ -30,23 +32,24 @@ def test_only_the_terminal_attempt_reports_a_failure(
         # claimable inside one drain; no clock movement needed.
         dj_absurd.drain()
 
-    assert len(started.results) == 2
-    assert len(finished.results) == 1
-    assert finished.results[0].status == TaskResultStatus.FAILED
-    assert len(finished.results[0].errors) == 1
-
-    errors = [
-        r
-        for r in caplog.records
-        if r.name == "django.tasks" and r.levelno >= logging.WARNING
-    ]
-    assert len(errors) == 1
-    assert errors[0].levelno == logging.ERROR
     failed = finished.results[0]
-    assert errors[0].getMessage() == (
-        f"Task id={failed.id} path={tasks.boom.module_path} state=FAILED"
-    )
-    exc_info = errors[0].exc_info
+    assert [r.id for r in started.results] == [failed.id, failed.id]
+    assert [r.status for r in finished.results] == [TaskResultStatus.FAILED]
+    assert [error.exception_class_path for error in failed.errors] == [
+        "builtins.ValueError"
+    ]
+
+    records = [r for r in caplog.records if r.name == "django.tasks"]
+    assert [(r.levelname, r.getMessage()) for r in records] == [
+        (
+            "DEBUG",
+            f"Task id={failed.id} path=tests.tasks.boom enqueued backend=default",
+        ),
+        ("INFO", f"Task id={failed.id} path=tests.tasks.boom state=RUNNING"),
+        ("INFO", f"Task id={failed.id} path=tests.tasks.boom state=RUNNING"),
+        ("ERROR", f"Task id={failed.id} path=tests.tasks.boom state=FAILED"),
+    ]
+    exc_info = records[-1].exc_info
     assert isinstance(exc_info, tuple)
     # The line names the task's OWN exception: the send happens inside the handler's
     # except arm, so sys.exc_info() is what the task raised.
@@ -87,9 +90,22 @@ def test_the_persisted_traceback_holds_only_the_tasks_own_failure(
 
     failure = dj_absurd.get_result(result.id).failure
     assert failure is not None
-    assert "send_finished_if_terminal" not in failure["traceback"]
-    assert "send_task_signal" not in failure["traceback"]
-    # Ends at the task's own exception, so nothing was appended after the handler saw
-    # it.
-    assert failure["traceback"].strip().endswith("ValueError: boom")
-    assert task_backends["default"].get_result(result.id).errors[0].traceback
+    traceback = failure["traceback"]
+    frames = re.findall(r'^  File "(.+)", line \d+, in (\w+)$', traceback, re.MULTILINE)
+    # Install paths and SDK/stdlib frames differ per machine and Python version; this
+    # package's own frames, and the closing line, are the same everywhere.
+    assert [
+        (pathlib.Path(path).name, function)
+        for path, function in frames
+        if "/django_absurd/" in path or "/tests/" in path
+    ] == [
+        ("hooks.py", "log_task_execution"),
+        ("worker.py", "handler"),
+        ("worker.py", "call_sync"),
+        ("tasks.py", "boom"),
+    ]
+    assert traceback.splitlines()[-1] == "ValueError: boom"
+    assert [
+        error.traceback
+        for error in task_backends["default"].get_result(result.id).errors
+    ] == [traceback]

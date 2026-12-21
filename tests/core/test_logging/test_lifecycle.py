@@ -48,11 +48,17 @@ def fail_its_own_run_then_heartbeat() -> None:
     context.heartbeat()
 
 
-def read_hook_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [r.getMessage() for r in caplog.records if r.name == "django_absurd.hooks"]
-
-
-DURATION = r"\d+\.\d{3}"
+def read_hook_records(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
+    """Each hook record as (level, message), its duration masked: that is real
+    monotonic elapsed time, which no clock freeze reaches."""
+    return [
+        (
+            r.levelname,
+            re.sub(r"duration=\d+\.\d{3}$", "duration=<elapsed>", r.getMessage()),
+        )
+        for r in caplog.records
+        if r.name == "django_absurd.hooks"
+    ]
 
 
 def test_a_successful_run_logs_started_then_completed(
@@ -66,25 +72,22 @@ def test_a_successful_run_logs_started_then_completed(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_hook_messages(caplog)
-    started = [
-        m
-        for m in messages
-        if m
-        == (
-            f'task started: name="{tasks.add.module_path}" task_id="{task_id}"'
-            " attempt=1 max_attempts=5"
-        )
+    assert read_hook_records(caplog) == [
+        (
+            "INFO",
+            (
+                f'task started: name="tests.tasks.add" task_id="{task_id}" '
+                "attempt=1 max_attempts=5"
+            ),
+        ),
+        (
+            "INFO",
+            (
+                f'task completed: name="tests.tasks.add" task_id="{task_id}" '
+                "attempt=1 max_attempts=5 duration=<elapsed>"
+            ),
+        ),
     ]
-    assert len(started) == 1
-    completed = [m for m in messages if m.startswith("task completed: ")]
-    assert len(completed) == 1
-    assert re.fullmatch(
-        rf"task completed: name=\"{re.escape(tasks.add.module_path)}\""
-        rf" task_id=\"{task_id}\" attempt=1 max_attempts=5 duration={DURATION}",
-        completed[0],
-    )
-    assert len(messages) == 2
 
 
 def test_a_suspended_run_logs_suspended_and_starts_again_on_wake(
@@ -100,27 +103,31 @@ def test_a_suspended_run_logs_suspended_and_starts_again_on_wake(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_hook_messages(caplog)
-    started_line = (
-        f'task started: name="{tasks.sleep_a_week.module_path}" task_id="{task_id}"'
-        " attempt=1 max_attempts=5"
+    started = (
+        "INFO",
+        (
+            f'task started: name="tests.tasks.sleep_a_week" task_id="{task_id}" '
+            "attempt=1 max_attempts=5"
+        ),
     )
-    assert messages.count(started_line) == 2
-    suspended = [m for m in messages if m.startswith("task suspended: ")]
-    assert len(suspended) == 1
-    assert re.fullmatch(
-        rf"task suspended: name=\"{re.escape(tasks.sleep_a_week.module_path)}\""
-        rf" task_id=\"{task_id}\" attempt=1 max_attempts=5 duration={DURATION}",
-        suspended[0],
-    )
-    completed = [m for m in messages if m.startswith("task completed: ")]
-    assert len(completed) == 1
-    assert re.fullmatch(
-        rf"task completed: name=\"{re.escape(tasks.sleep_a_week.module_path)}\""
-        rf" task_id=\"{task_id}\" attempt=1 max_attempts=5 duration={DURATION}",
-        completed[0],
-    )
-    assert len(messages) == 4
+    assert read_hook_records(caplog) == [
+        started,
+        (
+            "INFO",
+            (
+                f'task suspended: name="tests.tasks.sleep_a_week" task_id="{task_id}" '
+                "attempt=1 max_attempts=5 duration=<elapsed>"
+            ),
+        ),
+        started,
+        (
+            "INFO",
+            (
+                f'task completed: name="tests.tasks.sleep_a_week" task_id="{task_id}" '
+                "attempt=1 max_attempts=5 duration=<elapsed>"
+            ),
+        ),
+    ]
 
 
 def test_a_retryable_failure_logs_error_with_the_attempt_count(
@@ -135,24 +142,41 @@ def test_a_retryable_failure_logs_error_with_the_attempt_count(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    failures = [
-        r
-        for r in caplog.records
-        if r.name == "django_absurd.hooks" and r.levelno == logging.ERROR
+    assert read_hook_records(caplog) == [
+        (
+            "INFO",
+            (
+                f'task started: name="tests.tasks.boom" task_id="{task_id}" '
+                "attempt=1 max_attempts=2"
+            ),
+        ),
+        (
+            "ERROR",
+            (
+                f'task failed: name="tests.tasks.boom" task_id="{task_id}" '
+                "attempt=1 max_attempts=2 duration=<elapsed>"
+            ),
+        ),
+        (
+            "INFO",
+            (
+                f'task started: name="tests.tasks.boom" task_id="{task_id}" '
+                "attempt=2 max_attempts=2"
+            ),
+        ),
+        (
+            "ERROR",
+            (
+                f'task failed: name="tests.tasks.boom" task_id="{task_id}" '
+                "attempt=2 max_attempts=2 duration=<elapsed>"
+            ),
+        ),
     ]
-    assert len(failures) == 2
-    assert failures[0].exc_info is not None
-    assert re.fullmatch(
-        rf"task failed: name=\"{re.escape(tasks.boom.module_path)}\""
-        rf" task_id=\"{task_id}\" attempt=1 max_attempts=2 duration={DURATION}",
-        failures[0].getMessage(),
-    )
-    assert failures[1].exc_info is not None
-    assert re.fullmatch(
-        rf"task failed: name=\"{re.escape(tasks.boom.module_path)}\""
-        rf" task_id=\"{task_id}\" attempt=2 max_attempts=2 duration={DURATION}",
-        failures[1].getMessage(),
-    )
+    assert [
+        r.exc_info[0] if isinstance(r.exc_info, tuple) else None
+        for r in caplog.records
+        if r.name == "django_absurd.hooks"
+    ] == [None, ValueError, None, ValueError]
 
 
 def test_a_cancelled_run_logs_a_warning_not_a_failure(
@@ -166,18 +190,23 @@ def test_a_cancelled_run_logs_a_warning_not_a_failure(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    warnings = [
-        r
-        for r in caplog.records
-        if r.name == "django_absurd.hooks" and r.levelno == logging.WARNING
+    task_name = cancel_itself_then_heartbeat.module_path
+    assert read_hook_records(caplog) == [
+        (
+            "INFO",
+            (
+                f'task started: name="{task_name}" task_id="{task_id}" '
+                "attempt=1 max_attempts=5"
+            ),
+        ),
+        (
+            "WARNING",
+            (
+                f'task cancelled: name="{task_name}" task_id="{task_id}" '
+                "attempt=1 max_attempts=5 duration=<elapsed>"
+            ),
+        ),
     ]
-    assert len(warnings) == 1
-    assert re.fullmatch(
-        rf'task cancelled: name="{re.escape(cancel_itself_then_heartbeat.module_path)}"'
-        rf" task_id=\"{task_id}\" attempt=1 max_attempts=5 duration={DURATION}",
-        warnings[0].getMessage(),
-    )
-    assert not [m for m in read_hook_messages(caplog) if m.startswith("task failed: ")]
 
 
 def test_a_run_already_failed_elsewhere_logs_a_warning(
@@ -191,18 +220,23 @@ def test_a_run_already_failed_elsewhere_logs_a_warning(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    warnings = [
-        r
-        for r in caplog.records
-        if r.name == "django_absurd.hooks" and r.levelno == logging.WARNING
+    task_name = fail_its_own_run_then_heartbeat.module_path
+    assert read_hook_records(caplog) == [
+        (
+            "INFO",
+            (
+                f'task started: name="{task_name}" task_id="{task_id}" '
+                "attempt=1 max_attempts=5"
+            ),
+        ),
+        (
+            "WARNING",
+            (
+                f'run already failed elsewhere: name="{task_name}" task_id="{task_id}" '
+                "attempt=1 max_attempts=5 duration=<elapsed>"
+            ),
+        ),
     ]
-    assert len(warnings) == 1
-    assert re.fullmatch(
-        "run already failed elsewhere: "
-        rf"name=\"{re.escape(fail_its_own_run_then_heartbeat.module_path)}\""
-        rf" task_id=\"{task_id}\" attempt=1 max_attempts=5 duration={DURATION}",
-        warnings[0].getMessage(),
-    )
 
 
 def test_the_deferred_wrapper_is_visible_without_its_own_log_line(
@@ -216,32 +250,49 @@ def test_the_deferred_wrapper_is_visible_without_its_own_log_line(
         due = dj_absurd.now + dt.timedelta(hours=1)
         result = tasks.add.using(run_after=due).enqueue(1, 2)
         frozen_time.shift(dt.timedelta(hours=2))
-        dj_absurd.drain()
+        runs = dj_absurd.drain()
 
     wrapper_name = f"{tasks.add.module_path}:run_after"
     wrapper_task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_hook_messages(caplog)
-    started = [
-        m
-        for m in messages
-        if m
-        == (
-            f'task started: name="{wrapper_name}" task_id="{wrapper_task_id}"'
-            " attempt=1 max_attempts=5"
-        )
+    target_task_id = runs[1].task_id
+    assert read_hook_records(caplog) == [
+        (
+            "INFO",
+            (
+                f'task started: name="{wrapper_name}" task_id="{wrapper_task_id}" '
+                "attempt=1 max_attempts=5"
+            ),
+        ),
+        (
+            "INFO",
+            (
+                f'task completed: name="{wrapper_name}" task_id="{wrapper_task_id}" '
+                "attempt=1 max_attempts=5 duration=<elapsed>"
+            ),
+        ),
+        (
+            "INFO",
+            (
+                f'task started: name="tests.tasks.add" task_id="{target_task_id}" '
+                "attempt=1 max_attempts=5"
+            ),
+        ),
+        (
+            "INFO",
+            (
+                f'task completed: name="tests.tasks.add" task_id="{target_task_id}" '
+                "attempt=1 max_attempts=5 duration=<elapsed>"
+            ),
+        ),
     ]
-    assert len(started) == 1
-    completed = [
-        m for m in messages if m.startswith(f'task completed: name="{wrapper_name}" ')
+    assert [r.name for r in caplog.records if r.name.startswith("django_absurd")] == [
+        "django_absurd.worker",
+        "django_absurd.hooks",
+        "django_absurd.hooks",
+        "django_absurd.hooks",
+        "django_absurd.hooks",
+        "django_absurd.worker",
     ]
-    assert len(completed) == 1
-    assert re.fullmatch(
-        rf"task completed: name=\"{re.escape(wrapper_name)}\""
-        rf" task_id=\"{wrapper_task_id}\" attempt=1 max_attempts=5 duration={DURATION}",
-        completed[0],
-    )
-    assert not [r for r in caplog.records if r.name == "django_absurd.deferred"]
-    assert len(messages) == 4
 
 
 def test_no_hook_log_record_contains_a_non_ascii_character(
@@ -255,16 +306,38 @@ def test_no_hook_log_record_contains_a_non_ascii_character(
         caplog.at_level(logging.DEBUG, logger="django_absurd"),
         dj_absurd.freeze_time(),
     ):
-        params_module.absurd_params(idempotency_key="dedup-42").bind(tasks.add).enqueue(
-            1, 2
+        result = (
+            params_module.absurd_params(idempotency_key="dedup-42")
+            .bind(tasks.add)
+            .enqueue(1, 2)
         )
         dj_absurd.drain()
 
-    absurd_records = [r for r in caplog.records if r.name.startswith("django_absurd")]
-    assert absurd_records
-    for record in absurd_records:
-        message = record.getMessage()
-        assert message.isascii(), f"non-ASCII log record: {message!r}"
+    task_id = result.id.rsplit(":", 1)[-1]
+    # duration is real monotonic elapsed time, which no clock freeze reaches.
+    assert [
+        re.sub(r"duration=\d+\.\d{3}$", "duration=<elapsed>", r.getMessage())
+        for r in caplog.records
+        if r.name.startswith("django_absurd")
+    ] == [
+        (
+            'spawn requested: name="tests.tasks.add" queue="default" max_attempts=5 '
+            'idempotency_key="dedup-42"'
+        ),
+        (
+            'worker started: alias="default" queue="default" database="default" '
+            "concurrency=1"
+        ),
+        (
+            f'task started: name="tests.tasks.add" task_id="{task_id}" attempt=1 '
+            "max_attempts=5"
+        ),
+        (
+            f'task completed: name="tests.tasks.add" task_id="{task_id}" attempt=1 '
+            "max_attempts=5 duration=<elapsed>"
+        ),
+        'worker stopped: alias="default" queue="default" database="default" runs=1',
+    ]
 
 
 def test_a_logging_fault_in_the_hook_does_not_fail_the_task(
@@ -287,16 +360,17 @@ def test_a_logging_fault_in_the_hook_does_not_fail_the_task(
         hooks_logger.removeFilter(fail_to_emit_the_completed_line)
 
     assert dj_absurd.get_result(result.id).state == "completed"
-    faults = [
-        r
-        for r in caplog.records
-        if r.name == "django_absurd.hooks" and r.levelno == logging.ERROR
+    task_id = result.id.rsplit(":", 1)[-1]
+    assert read_hook_records(caplog) == [
+        (
+            "INFO",
+            (
+                f'task started: name="tests.tasks.add" task_id="{task_id}" '
+                "attempt=1 max_attempts=5"
+            ),
+        ),
+        ("ERROR", 'failed to log a run lifecycle event: event="task completed"'),
     ]
-    assert len(faults) == 1
-    assert (
-        faults[0].getMessage()
-        == 'failed to log a run lifecycle event: event="task completed"'
-    )
 
 
 def fail_to_emit_the_completed_line(record: logging.LogRecord) -> bool:

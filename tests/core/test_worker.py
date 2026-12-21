@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import re
 import signal
 import threading
 import time
@@ -50,11 +51,11 @@ def backend() -> AbsurdBackend:
 def test_worker_client_uses_dedicated_connection() -> None:
     call_command("absurd_sync_queues")
 
-    async def _enter() -> bool:
+    async def _enter() -> list[str]:
         async with aworker_client(backend(), "default") as client:
-            return "default" in await client.list_queues()
+            return sorted(await client.list_queues())
 
-    assert asyncio.run(_enter())
+    assert asyncio.run(_enter()) == ["default", "other", "reports"]
 
 
 @pytest.mark.django_db(databases=["default", "sqlite"], transaction=True)
@@ -91,7 +92,7 @@ def test_end_to_end_executes_and_records_result(dj_absurd: AbsurdTestRuntime) ->
     dj_absurd.sync_queues()
     result = tasks.make_group.enqueue("alpha")
     utils.run_absurd_worker()
-    assert Group.objects.filter(name="alpha").exists()
+    assert list(Group.objects.values_list("name", flat=True)) == ["alpha"]
     snap = dj_absurd.get_result(result.id)
     assert snap.state == "completed"
     assert snap.result == "alpha"
@@ -129,16 +130,30 @@ def test_using_queue_name_routes_to_worker_queue() -> None:
     call_command("absurd_sync_queues")
     tasks.routed.using(queue_name="default").enqueue()
     utils.run_absurd_worker()
-    assert Group.objects.filter(name="routed").exists()
+    assert list(Group.objects.values_list("name", flat=True)) == ["routed"]
 
 
 def test_handler_logs_task_outcome(caplog: pytest.LogCaptureFixture) -> None:
     call_command("absurd_sync_queues")
-    tasks.make_group.enqueue("logged")
+    result = tasks.make_group.enqueue("logged")
     with caplog.at_level(logging.INFO, logger="django_absurd"):
         utils.run_absurd_worker()
-    assert "tests.tasks.make_group" in caplog.text
-    assert "completed" in caplog.text
+    task_id = result.id.rsplit(":", 1)[-1]
+    # duration is real monotonic elapsed time, which no clock freeze reaches.
+    assert [
+        re.sub(r"duration=\d+\.\d{3}$", "duration=<elapsed>", r.getMessage())
+        for r in caplog.records
+        if r.name == "django_absurd.hooks"
+    ] == [
+        (
+            f'task started: name="tests.tasks.make_group" task_id="{task_id}" '
+            "attempt=1 max_attempts=5"
+        ),
+        (
+            f'task completed: name="tests.tasks.make_group" task_id="{task_id}" '
+            "attempt=1 max_attempts=5 duration=<elapsed>"
+        ),
+    ]
 
 
 def test_unregistered_name_defers_not_crashes(dj_absurd: AbsurdTestRuntime) -> None:
@@ -148,7 +163,7 @@ def test_unregistered_name_defers_not_crashes(dj_absurd: AbsurdTestRuntime) -> N
     )
     utils.run_absurd_worker()
     snap = dj_absurd.get_result(spawn["task_id"])
-    assert snap.state != "failed"
+    assert snap.state == "sleeping"
 
 
 def test_task_outside_tasks_py_runs(dj_absurd: AbsurdTestRuntime) -> None:
@@ -157,7 +172,7 @@ def test_task_outside_tasks_py_runs(dj_absurd: AbsurdTestRuntime) -> None:
     dj_absurd.sync_queues()
     result = record_from_jobs.enqueue("from-jobs")
     utils.run_absurd_worker()
-    assert Group.objects.filter(name="from-jobs").exists()
+    assert list(Group.objects.values_list("name", flat=True)) == ["from-jobs"]
     snap = dj_absurd.get_result(result.id)
     assert snap.result == "from-jobs"
 
@@ -182,16 +197,16 @@ def test_queue_defaults_to_default(
         "🐘 Stop requested on queue 'default'; finishing in-flight tasks.\n"
         "🐘 Stopped worker on queue 'default'.\n"
     )
-    assert Group.objects.filter(name="dflt").exists()
+    assert list(Group.objects.values_list("name", flat=True)) == ["dflt"]
 
 
 def test_unknown_queue_errors_listing_valid(settings: Settings) -> None:
     with pytest.raises(CommandError) as exc:
         call_command("absurd_worker", queue="nope")
-    message = str(exc.value)
-    assert "nope" in message
-    assert "Valid queues" in message
-    assert "default" in message
+    assert str(exc.value) == (
+        "Queue 'nope' is not declared for backend 'default'. Valid queues: default, "
+        "other, reports. Add it to the QUEUES list in your TASKS backend settings."
+    )
 
 
 def test_worker_rejects_alias_flag(settings: Settings) -> None:
@@ -210,7 +225,11 @@ def test_worker_uses_single_backend_at_nondefault_alias(
     }
     dj_absurd.sync_queues()  # _isolate_queues dropped the catalog on the way in
     utils.start_worker()
-    assert "Started worker on queue 'default'." in capsys.readouterr().out
+    assert capsys.readouterr().out == (
+        "🐘 Started worker on queue 'default'.\n"
+        "🐘 Stop requested on queue 'default'; finishing in-flight tasks.\n"
+        "🐘 Stopped worker on queue 'default'.\n"
+    )
 
 
 def test_worker_no_backend_errors(settings: Settings) -> None:
@@ -253,12 +272,22 @@ def test_command_parses_all_flags_with_defaults() -> None:
     cmd = load_command_class("django_absurd", "absurd_worker")
     parser = cmd.create_parser("manage.py", "absurd_worker")
     opts = vars(parser.parse_args([]))
-    assert opts["queue"] == "default"  # --queue defaults to "default"
-    assert opts["concurrency"] == 1
-    assert opts["claim_timeout"] == 120
-    assert opts["poll_interval"] == 0.25
-    assert opts["batch_size"] is None
-    assert opts["worker_id"] is None
+    assert opts == {
+        "verbosity": 1,
+        "settings": None,
+        "pythonpath": None,
+        "traceback": False,
+        "no_color": False,
+        "force_color": False,
+        "skip_checks": False,
+        "queue": "default",
+        "concurrency": 1,
+        "claim_timeout": 120,
+        "poll_interval": 0.25,
+        "batch_size": None,
+        "worker_id": None,
+        "beat": False,
+    }
 
 
 def test_command_runs_task_end_to_end(dj_absurd: AbsurdTestRuntime) -> None:
@@ -267,7 +296,7 @@ def test_command_runs_task_end_to_end(dj_absurd: AbsurdTestRuntime) -> None:
     utils.start_worker_until_done(
         lambda: Group.objects.filter(name="via-command").exists(), queue="default"
     )
-    assert Group.objects.filter(name="via-command").exists()
+    assert list(Group.objects.values_list("name", flat=True)) == ["via-command"]
     snap = dj_absurd.get_result(result.id)
     assert snap.state == "completed"
 
@@ -413,7 +442,13 @@ def test_start_worker_drains_concurrently() -> None:
         tasks.make_group.enqueue(f"g{i}")
 
     utils.run_absurd_worker()
-    assert Group.objects.filter(name__startswith="g").count() == 5
+    assert sorted(Group.objects.values_list("name", flat=True)) == [
+        "g0",
+        "g1",
+        "g2",
+        "g3",
+        "g4",
+    ]
 
 
 def test_async_task_runs_end_to_end(dj_absurd: AbsurdTestRuntime) -> None:
@@ -449,7 +484,11 @@ def test_blocking_worker_drains_then_stops() -> None:
             )
 
     asyncio.run(drive())
-    assert Group.objects.filter(name__startswith="blk-").count() == 3
+    assert sorted(Group.objects.values_list("name", flat=True)) == [
+        "blk-0",
+        "blk-1",
+        "blk-2",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -557,7 +596,7 @@ def test_non_task_name_defers_not_crashes(dj_absurd: AbsurdTestRuntime) -> None:
     )
     utils.run_absurd_worker()
     snap = dj_absurd.get_result(spawn["task_id"])
-    assert snap.state != "failed"
+    assert snap.state == "sleeping"
 
 
 STOP_REQUESTED_LOG = "worker stop requested: finishing in-flight tasks"
@@ -624,7 +663,7 @@ def test_worker_command_logs_the_stop_request_again_on_a_second_signal(
         )
 
     def deliver_two_signals_then_release() -> None:
-        assert TASK_STARTED["repeat"].wait(5)
+        assert TASK_STARTED["repeat"].wait(5) is True
         if utils.stop_handler_is_installed(previous_handler):  # pragma: no branch
             os.kill(os.getpid(), signal.SIGTERM)
         deadline = time.monotonic() + 5

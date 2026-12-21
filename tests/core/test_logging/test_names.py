@@ -1,4 +1,5 @@
 import logging
+import re
 
 import pytest
 
@@ -24,8 +25,13 @@ def test_a_drain_logs_under_the_module_loggers_that_own_its_events(
         tasks.add.enqueue(1, 2)
         dj_absurd.drain()
 
-    names = {r.name for r in caplog.records if r.name.startswith("django_absurd")}
-    assert names == {"django_absurd.hooks", "django_absurd.worker"}
+    names = [r.name for r in caplog.records if r.name.startswith("django_absurd")]
+    assert names == [
+        "django_absurd.worker",
+        "django_absurd.hooks",
+        "django_absurd.hooks",
+        "django_absurd.worker",
+    ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -37,9 +43,27 @@ def test_no_message_repeats_the_package_name(
         caplog.at_level(logging.INFO, logger="django_absurd"),
         dj_absurd.freeze_time(),
     ):
-        tasks.add.enqueue(1, 2)
+        result = tasks.add.enqueue(1, 2)
         dj_absurd.drain()
 
-    ours = [r for r in caplog.records if r.name.startswith("django_absurd")]
-    assert ours
-    assert [r for r in ours if "django-absurd" in r.getMessage()] == []
+    task_id = result.id.rsplit(":", 1)[-1]
+    # duration is real monotonic elapsed time, which no clock freeze reaches.
+    assert [
+        re.sub(r"duration=\d+\.\d{3}$", "duration=<elapsed>", r.getMessage())
+        for r in caplog.records
+        if r.name.startswith("django_absurd")
+    ] == [
+        (
+            'worker started: alias="default" queue="default" database="default" '
+            "concurrency=1"
+        ),
+        (
+            f'task started: name="tests.tasks.add" task_id="{task_id}" attempt=1 '
+            "max_attempts=5"
+        ),
+        (
+            f'task completed: name="tests.tasks.add" task_id="{task_id}" attempt=1 '
+            "max_attempts=5 duration=<elapsed>"
+        ),
+        'worker stopped: alias="default" queue="default" database="default" runs=1',
+    ]

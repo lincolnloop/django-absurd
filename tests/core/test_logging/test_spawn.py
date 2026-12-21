@@ -1,4 +1,5 @@
 import logging
+import re
 
 import pytest
 
@@ -15,12 +16,15 @@ def test_enqueue_logs_the_spawn_with_absurd_side_detail(
         tasks.add.enqueue(1, 2)
 
     spawns = [r for r in caplog.records if r.name == "django_absurd.hooks"]
-    assert len(spawns) == 1
-    assert spawns[0].levelno == logging.DEBUG
-    assert spawns[0].getMessage() == (
-        f'spawn requested: name="{tasks.add.module_path}" queue="default"'
-        " max_attempts=5"
-    )
+    assert [(r.levelname, r.getMessage()) for r in spawns] == [
+        (
+            "DEBUG",
+            (
+                f'spawn requested: name="{tasks.add.module_path}" queue="default"'
+                " max_attempts=5"
+            ),
+        )
+    ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -36,11 +40,15 @@ def test_enqueue_logs_a_dedup_key_as_the_caller_wrote_it(
         )
 
     spawns = [r for r in caplog.records if r.name == "django_absurd.hooks"]
-    assert len(spawns) == 1
-    assert spawns[0].getMessage() == (
-        f'spawn requested: name="{tasks.add.module_path}" queue="default"'
-        ' max_attempts=5 idempotency_key="café-42"'
-    )
+    assert [(r.levelname, r.getMessage()) for r in spawns] == [
+        (
+            "DEBUG",
+            (
+                f'spawn requested: name="{tasks.add.module_path}" queue="default"'
+                ' max_attempts=5 idempotency_key="café-42"'
+            ),
+        )
+    ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -79,15 +87,32 @@ def test_a_hook_that_fails_to_log_still_returns_the_options(
         hooks_logger.removeFilter(fail_to_emit_the_spawn_line)
 
     assert dj_absurd.get_result(result.id).state == "completed"
-    failures = [
-        r
+    task_id = result.id.rsplit(":", 1)[-1]
+    # duration is real monotonic elapsed time, which no clock freeze reaches.
+    assert [
+        (
+            r.levelname,
+            re.sub(r"duration=\d+\.\d{3}$", "duration=<elapsed>", r.getMessage()),
+        )
         for r in caplog.records
-        if r.name == "django_absurd.hooks" and r.levelno == logging.ERROR
+        if r.name == "django_absurd.hooks"
+    ] == [
+        ("ERROR", f'failed to log spawn: name="{tasks.add.module_path}"'),
+        (
+            "INFO",
+            (
+                f'task started: name="tests.tasks.add" task_id="{task_id}" attempt=1 '
+                "max_attempts=5"
+            ),
+        ),
+        (
+            "INFO",
+            (
+                f'task completed: name="tests.tasks.add" task_id="{task_id}" attempt=1 '
+                "max_attempts=5 duration=<elapsed>"
+            ),
+        ),
     ]
-    assert len(failures) == 1
-    assert failures[0].getMessage() == (
-        f'failed to log spawn: name="{tasks.add.module_path}"'
-    )
 
 
 def fail_to_emit_the_spawn_line(record: logging.LogRecord) -> bool:

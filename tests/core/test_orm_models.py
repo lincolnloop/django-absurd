@@ -75,7 +75,11 @@ def seed_two_queues() -> None:
 def test_filter_across_and_per_queue() -> None:
     seed_two_queues()
     task_model: t.Any = Task
-    assert {r.queue for r in task_model.objects.all()} == {"default", "other"}
+    assert sorted(r.queue for r in task_model.objects.all()) == [
+        "default",
+        "default",
+        "other",
+    ]
     assert task_model.objects.filter(queue="other").count() == 1
     assert task_model.objects.filter(state="completed").count() == 2
 
@@ -85,11 +89,13 @@ def test_cross_queue_aggregate_and_order() -> None:
     seed_two_queues()
     task_model: t.Any = Task
     by_queue = dict(task_model.objects.values_list("queue").annotate(n=Count("*")))
-    assert by_queue["other"] == 1
-    assert by_queue["default"] >= 2
-    recent = list(task_model.objects.order_by("-enqueue_at")[:2])
-    assert len(recent) == 2
-    assert recent[0].enqueue_at >= recent[1].enqueue_at
+    assert by_queue == {"default": 2, "other": 1}
+    recent = task_model.objects.order_by("-enqueue_at")
+    assert [(task.queue, task.task_name) for task in recent] == [
+        ("default", "tests.tasks.boom"),
+        ("other", "tests.tasks.add"),
+        ("default", "tests.tasks.add"),
+    ]
 
 
 @pytest.mark.django_db(transaction=True)

@@ -10,11 +10,15 @@ from tests import atasks, tasks
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
-DURATION = r"\d+\.\d{3}"
-
 
 def read_context_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [r.getMessage() for r in caplog.records if r.name == "django_absurd.context"]
+    """Each context message, its duration masked: that is real monotonic elapsed time,
+    which no clock freeze reaches."""
+    return [
+        re.sub(r"duration=\d+\.\d{3}$", "duration=<elapsed>", r.getMessage())
+        for r in caplog.records
+        if r.name == "django_absurd.context"
+    ]
 
 
 def test_an_async_step_logs_completed_with_a_duration(
@@ -28,12 +32,9 @@ def test_an_async_step_logs_completed_with_a_duration(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    assert len(messages) == 1
-    assert re.fullmatch(
-        rf"step completed: name=\"echo\" task_id=\"{task_id}\" duration={DURATION}",
-        messages[0],
-    )
+    assert read_context_messages(caplog) == [
+        f'step completed: name="echo" task_id="{task_id}" duration=<elapsed>'
+    ]
 
 
 def test_an_async_replayed_step_logs_replayed_not_completed(
@@ -51,15 +52,10 @@ def test_an_async_replayed_step_logs_replayed_not_completed(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    completed = [m for m in messages if m.startswith("step completed: ")]
-    assert len(completed) == 1
-    assert re.fullmatch(
-        rf"step completed: name=\"charge\" task_id=\"{task_id}\" duration={DURATION}",
-        completed[0],
-    )
-    assert messages.count(f'step replayed: name="charge" task_id="{task_id}"') == 1
-    assert len(messages) == 2
+    assert read_context_messages(caplog) == [
+        f'step completed: name="charge" task_id="{task_id}" duration=<elapsed>',
+        f'step replayed: name="charge" task_id="{task_id}"',
+    ]
 
 
 def test_a_sync_step_logs_completed_with_a_duration(
@@ -73,12 +69,9 @@ def test_a_sync_step_logs_completed_with_a_duration(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    assert len(messages) == 1
-    assert re.fullmatch(
-        rf"step completed: name=\"echo\" task_id=\"{task_id}\" duration={DURATION}",
-        messages[0],
-    )
+    assert read_context_messages(caplog) == [
+        f'step completed: name="echo" task_id="{task_id}" duration=<elapsed>'
+    ]
 
 
 def test_a_sync_replayed_step_logs_replayed_not_completed(
@@ -95,10 +88,10 @@ def test_a_sync_replayed_step_logs_replayed_not_completed(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    assert messages.count(f'step replayed: name="charge" task_id="{task_id}"') == 1
-    assert len([m for m in messages if m.startswith("step completed: ")]) == 1
-    assert len(messages) == 2
+    assert read_context_messages(caplog) == [
+        f'step completed: name="charge" task_id="{task_id}" duration=<elapsed>',
+        f'step replayed: name="charge" task_id="{task_id}"',
+    ]
 
 
 def test_an_async_sleep_logs_suspended_then_resumed(
@@ -114,14 +107,12 @@ def test_an_async_sleep_logs_suspended_then_resumed(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    assert (
-        messages.count(
-            f'sleep suspended: step="nap" task_id="{task_id}" for={tasks.WEEK_SECONDS}'
-        )
-        == 1
-    )
-    assert messages.count(f'sleep resumed: step="nap" task_id="{task_id}"') == 1
+    assert read_context_messages(caplog) == [
+        f'step completed: name="bump" task_id="{task_id}" duration=<elapsed>',
+        f'sleep suspended: step="nap" task_id="{task_id}" for=604800',
+        f'step replayed: name="bump" task_id="{task_id}"',
+        f'sleep resumed: step="nap" task_id="{task_id}"',
+    ]
 
 
 def test_a_sync_sleep_logs_suspended_then_resumed(
@@ -137,14 +128,12 @@ def test_a_sync_sleep_logs_suspended_then_resumed(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    assert (
-        messages.count(
-            f'sleep suspended: step="nap" task_id="{task_id}" for={tasks.WEEK_SECONDS}'
-        )
-        == 1
-    )
-    assert messages.count(f'sleep resumed: step="nap" task_id="{task_id}"') == 1
+    assert read_context_messages(caplog) == [
+        f'step completed: name="bump" task_id="{task_id}" duration=<elapsed>',
+        f'sleep suspended: step="nap" task_id="{task_id}" for=604800',
+        f'step replayed: name="bump" task_id="{task_id}"',
+        f'sleep resumed: step="nap" task_id="{task_id}"',
+    ]
 
 
 def test_an_async_sleep_until_reports_its_wake_time(
@@ -152,7 +141,9 @@ def test_an_async_sleep_until_reports_its_wake_time(
 ) -> None:
     with (
         caplog.at_level(logging.INFO, logger="django_absurd"),
-        dj_absurd.freeze_time() as frozen_time,
+        dj_absurd.freeze_time(
+            dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)
+        ) as frozen_time,
     ):
         result = atasks.asleep_until_once.enqueue("k")
         dj_absurd.drain()
@@ -160,13 +151,10 @@ def test_an_async_sleep_until_reports_its_wake_time(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    suspended = [m for m in messages if m.startswith("sleep suspended: ")]
-    assert len(suspended) == 1
-    assert re.fullmatch(
-        rf"sleep suspended: step=\"nap\" task_id=\"{task_id}\" until=\S+", suspended[0]
-    )
-    assert messages.count(f'sleep resumed: step="nap" task_id="{task_id}"') == 1
+    assert read_context_messages(caplog) == [
+        f'sleep suspended: step="nap" task_id="{task_id}" until="1772971200.0"',
+        f'sleep resumed: step="nap" task_id="{task_id}"',
+    ]
 
 
 def test_a_sleep_until_reports_its_wake_time(
@@ -174,7 +162,9 @@ def test_a_sleep_until_reports_its_wake_time(
 ) -> None:
     with (
         caplog.at_level(logging.INFO, logger="django_absurd"),
-        dj_absurd.freeze_time() as frozen_time,
+        dj_absurd.freeze_time(
+            dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)
+        ) as frozen_time,
     ):
         result = tasks.ssleep_until_once.enqueue("k")
         dj_absurd.drain()
@@ -182,13 +172,10 @@ def test_a_sleep_until_reports_its_wake_time(
         dj_absurd.drain()
 
     task_id = result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    suspended = [m for m in messages if m.startswith("sleep suspended: ")]
-    assert len(suspended) == 1
-    assert re.fullmatch(
-        rf"sleep suspended: step=\"nap\" task_id=\"{task_id}\" until=\S+", suspended[0]
-    )
-    assert messages.count(f'sleep resumed: step="nap" task_id="{task_id}"') == 1
+    assert read_context_messages(caplog) == [
+        f'sleep suspended: step="nap" task_id="{task_id}" until="1772971200.0"',
+        f'sleep resumed: step="nap" task_id="{task_id}"',
+    ]
 
 
 def test_an_async_event_wait_logs_awaiting_then_received(
@@ -206,17 +193,11 @@ def test_an_async_event_wait_logs_awaiting_then_received(
 
     task_id = result.id.rsplit(":", 1)[-1]
     emitter_task_id = emitter_result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    assert (
-        messages.count(
-            f'event awaiting: name="probe.go" task_id="{task_id}" timeout=3600'
-        )
-        == 1
-    )
-    assert messages.count(f'event received: name="probe.go" task_id="{task_id}"') == 1
-    emitted = [m for m in messages if m.startswith("event emitted: ")]
-    assert len(emitted) == 1
-    assert emitted[0] == f'event emitted: name="probe.go" task_id="{emitter_task_id}"'
+    assert read_context_messages(caplog) == [
+        f'event awaiting: name="probe.go" task_id="{task_id}" timeout=3600',
+        f'event emitted: name="probe.go" task_id="{emitter_task_id}"',
+        f'event received: name="probe.go" task_id="{task_id}"',
+    ]
 
 
 def test_a_sync_event_wait_logs_awaiting_then_received(
@@ -234,17 +215,11 @@ def test_a_sync_event_wait_logs_awaiting_then_received(
 
     task_id = result.id.rsplit(":", 1)[-1]
     emitter_task_id = emitter_result.id.rsplit(":", 1)[-1]
-    messages = read_context_messages(caplog)
-    assert (
-        messages.count(
-            f'event awaiting: name="probe.go" task_id="{task_id}" timeout=3600'
-        )
-        == 1
-    )
-    assert messages.count(f'event received: name="probe.go" task_id="{task_id}"') == 1
-    emitted = [m for m in messages if m.startswith("event emitted: ")]
-    assert len(emitted) == 1
-    assert emitted[0] == f'event emitted: name="probe.go" task_id="{emitter_task_id}"'
+    assert read_context_messages(caplog) == [
+        f'event awaiting: name="probe.go" task_id="{task_id}" timeout=3600',
+        f'event emitted: name="probe.go" task_id="{emitter_task_id}"',
+        f'event received: name="probe.go" task_id="{task_id}"',
+    ]
 
 
 def test_no_durable_primitive_log_record_contains_a_non_ascii_character(
@@ -257,13 +232,49 @@ def test_no_durable_primitive_log_record_contains_a_non_ascii_character(
         caplog.at_level(logging.DEBUG, logger="django_absurd"),
         dj_absurd.freeze_time() as frozen_time,
     ):
-        atasks.asleep_for_once.enqueue("k")
+        result = atasks.asleep_for_once.enqueue("k")
         dj_absurd.drain()
         frozen_time.shift(dt.timedelta(days=8))
         dj_absurd.drain()
 
-    absurd_records = [r for r in caplog.records if r.name.startswith("django_absurd")]
-    assert absurd_records
-    for record in absurd_records:
-        message = record.getMessage()
-        assert message.isascii(), f"non-ASCII log record: {message!r}"
+    task_id = result.id.rsplit(":", 1)[-1]
+    assert [
+        re.sub(r"duration=\d+\.\d{3}$", "duration=<elapsed>", r.getMessage())
+        for r in caplog.records
+        if r.name.startswith("django_absurd")
+    ] == [
+        (
+            'spawn requested: name="tests.atasks.asleep_for_once" queue="default" '
+            "max_attempts=5"
+        ),
+        (
+            'worker started: alias="default" queue="default" database="default" '
+            "concurrency=1"
+        ),
+        (
+            f'task started: name="tests.atasks.asleep_for_once" task_id="{task_id}" '
+            "attempt=1 max_attempts=5"
+        ),
+        f'step completed: name="bump" task_id="{task_id}" duration=<elapsed>',
+        f'sleep suspended: step="nap" task_id="{task_id}" for=604800',
+        (
+            f'task suspended: name="tests.atasks.asleep_for_once" task_id="{task_id}" '
+            "attempt=1 max_attempts=5 duration=<elapsed>"
+        ),
+        'worker stopped: alias="default" queue="default" database="default" runs=1',
+        (
+            'worker started: alias="default" queue="default" database="default" '
+            "concurrency=1"
+        ),
+        (
+            f'task started: name="tests.atasks.asleep_for_once" task_id="{task_id}" '
+            "attempt=1 max_attempts=5"
+        ),
+        f'step replayed: name="bump" task_id="{task_id}"',
+        f'sleep resumed: step="nap" task_id="{task_id}"',
+        (
+            f'task completed: name="tests.atasks.asleep_for_once" task_id="{task_id}" '
+            "attempt=1 max_attempts=5 duration=<elapsed>"
+        ),
+        'worker stopped: alias="default" queue="default" database="default" runs=1',
+    ]

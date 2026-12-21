@@ -154,11 +154,16 @@ def test_suspend_logged_as_lifecycle_not_failure(
     messages = [
         r.getMessage() for r in caplog.records if r.name == "django_absurd.hooks"
     ]
-    suspended = [m for m in messages if m.startswith("task suspended: ")]
-    assert len(suspended) == 1
-    assert re.fullmatch(
-        rf"task suspended: name=\"{re.escape(atasks.asleep_for_once.module_path)}\""
-        rf" task_id=\"{task_id}\" attempt=1 max_attempts=5 duration=\d+\.\d{{3}}",
-        suspended[0],
-    )
-    assert not [m for m in messages if m.startswith("task failed")]
+    # duration is real monotonic elapsed time, which no clock freeze reaches.
+    assert [
+        re.sub(r"duration=\d+\.\d{3}$", "duration=<elapsed>", m) for m in messages
+    ] == [
+        (
+            f'task started: name="tests.atasks.asleep_for_once" task_id="{task_id}" '
+            "attempt=1 max_attempts=5"
+        ),
+        (
+            f'task suspended: name="tests.atasks.asleep_for_once" task_id="{task_id}" '
+            "attempt=1 max_attempts=5 duration=<elapsed>"
+        ),
+    ]

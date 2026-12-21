@@ -27,28 +27,38 @@ def backend() -> AbsurdBackend:
     return get_absurd_backends()["default"]
 
 
-def test_get_result_pending() -> None:
-    call_command("absurd_sync_queues")
-    r = tasks.add.enqueue(2, 3)
+def test_get_result_pending(dj_absurd: AbsurdTestRuntime) -> None:
+    dj_absurd.sync_queues()
+    instant = dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)
+    with dj_absurd.freeze_time(instant):
+        r = tasks.add.enqueue(2, 3)
     got = backend().get_result(r.id)
     assert got.id == r.id
     assert got.status == TaskResultStatus.READY
     assert got.args == [2, 3]
     assert got.kwargs == {}
-    assert got.enqueued_at is not None
+    assert got.enqueued_at == instant
+    assert got.started_at is None
+    assert got.finished_at is None
+    assert got.last_attempted_at is None
+    assert got.worker_ids == []
     assert got.task.module_path == "tests.tasks.add"
 
 
 def test_get_result_successful(dj_absurd: AbsurdTestRuntime) -> None:
     dj_absurd.sync_queues()
-    r = tasks.add.enqueue(2, 3)
-    assert [run.state for run in dj_absurd.drain()] == ["completed"]
+    instant = dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)
+    with dj_absurd.freeze_time(instant):
+        r = tasks.add.enqueue(2, 3)
+        assert [run.state for run in dj_absurd.drain()] == ["completed"]
     got = backend().get_result(r.id)
     assert got.status == TaskResultStatus.SUCCESSFUL
     assert got.return_value == 5
-    assert got.finished_at is not None
-    assert got.last_attempted_at is not None
-    assert got.worker_ids  # non-empty
+    assert got.enqueued_at == instant
+    assert got.started_at == instant
+    assert got.finished_at == instant
+    assert got.last_attempted_at == instant
+    assert got.worker_ids == ["worker"]
 
 
 def test_get_result_suspended_on_indefinite_await_event(
@@ -78,8 +88,21 @@ def test_get_result_failed_has_errors(dj_absurd: AbsurdTestRuntime) -> None:
     got = backend().get_result(r.id)
     assert got.status == TaskResultStatus.FAILED
     assert len(got.errors) == 1
-    assert "ValueError" in got.errors[0].exception_class_path
-    assert got.errors[0].traceback
+    # The traceback embeds install paths and version-specific carets; its last line
+    # is the only part that is the same on every machine.
+    assert got.errors[0].traceback.splitlines()[-1] == "ValueError: boom"
+
+
+# Absurd records only the exception's bare class name ("ValueError"), and Django
+# imports exception_class_path, so a failure read back cannot name its class.
+@pytest.mark.xfail(raises=ImportError, strict=True)
+def test_get_result_error_resolves_its_exception_class(
+    dj_absurd: AbsurdTestRuntime,
+) -> None:
+    dj_absurd.sync_queues()
+    r = absurd_params(max_attempts=1).bind(tasks.boom).enqueue()
+    dj_absurd.drain()
+    assert backend().get_result(r.id).errors[0].exception_class is ValueError
 
 
 def test_via_task_get_result() -> None:
@@ -109,7 +132,7 @@ def test_get_result_inside_atomic_does_not_poison_txn() -> None:
         with pytest.raises(TaskResultDoesNotExist):
             backend().get_result(f"other:{uuid.uuid4()}")
         # savepoint rolled back on ProgrammingError; outer transaction still usable
-        assert get_absurd_client().list_queues()
+        assert get_absurd_client().list_queues() == ["default", "other", "reports"]
 
 
 def test_removed_task_raises_improperly_configured() -> None:
@@ -129,7 +152,7 @@ def test_injection_in_queue_segment_is_safe() -> None:
     with pytest.raises(TaskResultDoesNotExist):
         backend().get_result(f"{evil}:{uuid.uuid4()}")
     # the queues table still exists
-    assert "default" in get_absurd_client().list_queues()
+    assert get_absurd_client().list_queues() == ["default", "other", "reports"]
 
 
 def test_aget_result_matches_get_result() -> None:

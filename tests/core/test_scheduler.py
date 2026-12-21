@@ -230,9 +230,11 @@ def test_beat_no_schedules_returns(
     backend = get_absurd_backends()["default"]
     with caplog.at_level(logging.INFO, logger="django_absurd"):
         run_beat(backend, stop=threading.Event())  # returns immediately, no hang
-    records = [r for r in caplog.records if r.name == "django_absurd.scheduler"]
-    assert len(records) == 1
-    assert records[0].getMessage() == "beat: no schedules declared"
+    assert [
+        (r.levelname, r.getMessage())
+        for r in caplog.records
+        if r.name == "django_absurd.scheduler"
+    ] == [("INFO", "beat: no schedules declared")]
 
 
 def test_beat_started_logs_schedule_count_and_cleanup(
@@ -248,10 +250,9 @@ def test_beat_started_logs_schedule_count_and_cleanup(
     stop.set()
     with caplog.at_level(logging.INFO, logger="django_absurd"):
         run_beat(backend, stop=stop)
-    records = [r for r in caplog.records if r.name == "django_absurd.scheduler"]
-    started = [r for r in records if r.getMessage().startswith("beat started")]
-    assert len(started) == 1
-    assert started[0].getMessage() == 'beat started: schedules=1 cleanup="17 * * * *"'
+    assert [
+        r.getMessage() for r in caplog.records if r.name == "django_absurd.scheduler"
+    ] == ['beat started: schedules=1 cleanup="17 * * * *"']
 
 
 def test_beat_names_the_fix_when_a_target_queue_is_unprovisioned(
@@ -273,18 +274,17 @@ def test_beat_names_the_fix_when_a_target_queue_is_unprovisioned(
             frozen_time, backend, dt.datetime(2026, 1, 1, 0, 1, 30, tzinfo=dt.UTC)
         )
 
-    failed = [
-        r
-        for r in caplog.records
-        if r.name == "django_absurd.scheduler"
-        and r.getMessage().startswith("schedule enqueue failed")
+    scheduler_records = [
+        r for r in caplog.records if r.name == "django_absurd.scheduler"
     ]
-    assert len(failed) == 1
-    assert failed[0].getMessage() == (
-        'schedule enqueue failed: name="reporting" due="2026-01-01T00:01:00Z"'
-    )
-    assert failed[0].exc_text is not None
-    assert failed[0].exc_text.endswith(
+    assert [r.getMessage() for r in scheduler_records] == [
+        'beat started: schedules=1 cleanup="off"',
+        'schedule enqueue failed: name="reporting" due="2026-01-01T00:01:00Z"',
+    ]
+    failed = scheduler_records[-1]
+    assert failed.exc_text is not None
+    # The traceback embeds install paths; only its last line is the same everywhere.
+    assert failed.exc_text.splitlines()[-1] == (
         "django_absurd.exceptions.QueueNotProvisionedError: Queue 'default' is "
         "declared but its Absurd table is not provisioned. "
         "Run: manage.py absurd_sync_queues"
@@ -319,20 +319,13 @@ def test_beat_isolates_failing_schedule(
         expected_good = 1  # "bad" raised in spawn (unimportable, logged); "good" ran
         assert Payload.objects.count() == expected_good
 
-    records = [r for r in caplog.records if r.name == "django_absurd.scheduler"]
-    failed = [
-        r for r in records if r.getMessage().startswith("schedule enqueue failed")
+    assert [
+        r.getMessage() for r in caplog.records if r.name == "django_absurd.scheduler"
+    ] == [
+        'beat started: schedules=2 cleanup="off"',
+        'schedule enqueue failed: name="bad" due="2026-01-01T00:01:00Z"',
+        'schedule enqueued: name="good" due="2026-01-01T00:01:00Z"',
     ]
-    enqueued = [r for r in records if r.getMessage().startswith("schedule enqueued")]
-    assert len(failed) == 1
-    assert failed[0].getMessage() == (
-        'schedule enqueue failed: name="bad" due="2026-01-01T00:01:00Z"'
-    )
-    assert len(enqueued) == 1
-    assert (
-        enqueued[0].getMessage()
-        == 'schedule enqueued: name="good" due="2026-01-01T00:01:00Z"'
-    )
 
 
 def test_beat_spawns_task_with_args(
@@ -355,7 +348,7 @@ def test_beat_spawns_task_with_args(
             frozen_time, backend, dt.datetime(2026, 1, 1, 0, 1, 30, tzinfo=dt.UTC)
         )
         dj_absurd.drain()
-        assert Group.objects.filter(name="beat-args").exists()
+        assert list(Group.objects.values_list("name", flat=True)) == ["beat-args"]
 
 
 def test_beat_spawns_task_with_kwargs(
@@ -378,7 +371,7 @@ def test_beat_spawns_task_with_kwargs(
             frozen_time, backend, dt.datetime(2026, 1, 1, 0, 1, 30, tzinfo=dt.UTC)
         )
         dj_absurd.drain()
-        assert Group.objects.filter(name="beat-kw").exists()
+        assert list(Group.objects.values_list("name", flat=True)) == ["beat-kw"]
 
 
 def test_beat_empty_queue_string_falls_back_to_task_queue(
@@ -404,7 +397,7 @@ def test_beat_empty_queue_string_falls_back_to_task_queue(
             frozen_time, backend, dt.datetime(2026, 1, 1, 0, 1, 30, tzinfo=dt.UTC)
         )
         dj_absurd.drain()
-        assert Group.objects.filter(name="beat-empty-q").exists()
+        assert list(Group.objects.values_list("name", flat=True)) == ["beat-empty-q"]
 
 
 def test_beat_routes_task_to_queue(
@@ -427,10 +420,11 @@ def test_beat_routes_task_to_queue(
         run_beat_until(
             frozen_time, backend, dt.datetime(2026, 1, 1, 0, 1, 30, tzinfo=dt.UTC)
         )
-        dj_absurd.drain()
-        assert not Group.objects.filter(name="beat-routed").exists()
-        dj_absurd.drain(queue="other")
-        assert Group.objects.filter(name="beat-routed").exists()
+        assert dj_absurd.drain() == []
+        assert [
+            (run.task_name, run.state) for run in dj_absurd.drain(queue="other")
+        ] == [("tests.tasks.make_group", "completed")]
+        assert list(Group.objects.values_list("name", flat=True)) == ["beat-routed"]
 
 
 def test_beat_routes_task_to_queue_non_default_alias(
@@ -459,10 +453,13 @@ def test_beat_routes_task_to_queue_non_default_alias(
         run_beat_until(
             frozen_time, backend, dt.datetime(2026, 1, 1, 0, 1, 30, tzinfo=dt.UTC)
         )
-        dj_absurd.drain()
-        assert not Group.objects.filter(name="beat-non-default").exists()
-        dj_absurd.drain(queue="other")
-        assert Group.objects.filter(name="beat-non-default").exists()
+        assert dj_absurd.drain() == []
+        assert [
+            (run.task_name, run.state) for run in dj_absurd.drain(queue="other")
+        ] == [("tests.tasks.make_group", "completed")]
+        assert list(Group.objects.values_list("name", flat=True)) == [
+            "beat-non-default"
+        ]
 
 
 def test_get_result_rebinds_queue_and_backend_together(
@@ -501,16 +498,20 @@ def test_derive_idempotency_key_differs_across_slots() -> None:
     schedule = Schedule(name="nightly", task="tests.tasks.add", cron="0 2 * * *")
     slot_a = dt.datetime(2026, 1, 1, 2, 0, tzinfo=dt.UTC)
     slot_b = dt.datetime(2026, 1, 2, 2, 0, tzinfo=dt.UTC)
-    assert derive_idempotency_key(schedule, slot_a) != derive_idempotency_key(
-        schedule, slot_b
-    )
+    assert [
+        derive_idempotency_key(schedule, slot_a),
+        derive_idempotency_key(schedule, slot_b),
+    ] == ["cron:1090934541996c4d03310550", "cron:426a9cd40e76789030318b32"]
 
 
 def test_derive_idempotency_key_differs_across_names() -> None:
     slot = dt.datetime(2026, 1, 1, 2, 0, tzinfo=dt.UTC)
     s_a = Schedule(name="alpha", task="tests.tasks.add", cron="0 2 * * *")
     s_b = Schedule(name="beta", task="tests.tasks.add", cron="0 2 * * *")
-    assert derive_idempotency_key(s_a, slot) != derive_idempotency_key(s_b, slot)
+    assert [
+        derive_idempotency_key(s_a, slot),
+        derive_idempotency_key(s_b, slot),
+    ] == ["cron:0285698617dd5032195fdf09", "cron:e24485a4583f34957f4df8a1"]
 
 
 def test_derive_idempotency_key_distinguishes_sub_minute_slots() -> None:
@@ -520,9 +521,10 @@ def test_derive_idempotency_key_distinguishes_sub_minute_slots() -> None:
     schedule = Schedule(name="n", task="tests.tasks.add", cron="*/30 * * * * *")
     slot_a = dt.datetime(2026, 1, 1, 2, 0, 0, tzinfo=dt.UTC)
     slot_b = dt.datetime(2026, 1, 1, 2, 0, 30, tzinfo=dt.UTC)
-    assert derive_idempotency_key(schedule, slot_a) != derive_idempotency_key(
-        schedule, slot_b
-    )
+    assert [
+        derive_idempotency_key(schedule, slot_a),
+        derive_idempotency_key(schedule, slot_b),
+    ] == ["cron:43d6787166dccaa17368f3e3", "cron:e0a604680f5a5803b93c00f2"]
 
 
 def test_derive_idempotency_key_differs_across_backends() -> None:
@@ -533,7 +535,10 @@ def test_derive_idempotency_key_differs_across_backends() -> None:
     s_b = Schedule(
         name="alpha", task="tests.tasks.add", cron="0 2 * * *", backend="second"
     )
-    assert derive_idempotency_key(s_a, slot) != derive_idempotency_key(s_b, slot)
+    assert [
+        derive_idempotency_key(s_a, slot),
+        derive_idempotency_key(s_b, slot),
+    ] == ["cron:0285698617dd5032195fdf09", "cron:3dc490e318502b46f94b1637"]
 
 
 def test_settings_provider_sets_backend_alias(
@@ -715,7 +720,7 @@ def test_beat_stop_interrupts_long_sleep(
     stop.set()
     beat_thread.join(timeout=2)
 
-    assert not beat_thread.is_alive()
+    assert beat_thread.is_alive() is False
     assert Payload.objects.count() == 0
 
 
@@ -745,7 +750,7 @@ def test_worker_with_beat_runs_scheduled_task(
             queue="default",
         )
 
-    assert Group.objects.filter(name="beat-ran").exists()
+    assert list(Group.objects.values_list("name", flat=True)) == ["beat-ran"]
 
 
 def test_beat_already_stopped_on_entry_skips_loop(
@@ -804,9 +809,7 @@ def test_beat_skips_not_yet_due_schedule(
             dt.datetime(2026, 1, 1, 0, 1, 30, tzinfo=dt.UTC),
         )
         dj_absurd.drain()
-        assert Payload.objects.count() == 1
-        assert Payload.objects.filter(data="due").exists()
-        assert not Payload.objects.filter(data="later").exists()
+        assert list(Payload.objects.values_list("data", flat=True)) == ["due"]
 
 
 def test_plain_worker_runs_blocking_worker(
@@ -834,7 +837,7 @@ def test_plain_worker_runs_blocking_worker(
             queue="default",
         )
 
-    assert Group.objects.filter(name="plain-worker").exists()
+    assert list(Group.objects.values_list("name", flat=True)) == ["plain-worker"]
     stopped = [
         r.getMessage()
         for r in caplog.records

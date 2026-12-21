@@ -25,12 +25,12 @@ def test_changelist_and_detail(admin_user: User, client: Client) -> None:
         )
     client.force_login(admin_user)
     soup = parse_html(client.get(CHANGELIST))
-    names = set()
+    names = []
     for r in result_rows(soup):
         elem = r.select_one(".field-event_name")
         assert elem is not None
-        names.add(elem.get_text(strip=True))
-    assert "order.shipped" in names
+        names.append(elem.get_text(strip=True))
+    assert names == ["order.shipped"]
 
     response = client.get(change_url("default:order.shipped"))
     detail = parse_html(response)
@@ -43,9 +43,9 @@ def test_emit_event_writes_a_visible_row(admin_user: User, client: Client) -> No
     emit_event("order.shipped:demo", {"id": 1}, queue="default")
     client.force_login(admin_user)
     soup = parse_html(client.get(CHANGELIST))
-    names = set()
+    names = []
     for r in result_rows(soup):
         elem = r.select_one(".field-event_name")
         assert elem is not None
-        names.add(elem.get_text(strip=True))
-    assert "order.shipped:demo" in names
+        names.append(elem.get_text(strip=True))
+    assert names == ["order.shipped:demo"]
