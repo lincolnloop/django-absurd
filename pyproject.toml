@@ -195,6 +195,13 @@ respect-type-ignore-comments = false
 [tool.ty.environment]
 extra-paths = ["benchmarks"]
 
+# Tests assert by identity, never truthiness (tests/CLAUDE.md).
+[[tool.ty.overrides]]
+include = ["tests/**"]
+
+[tool.ty.overrides.rules]
+truthiness-test-of-none-union = "error"
+
 [tool.ty.rules]
 disjoint-cast = "error"
 possibly-unresolved-reference = "error"

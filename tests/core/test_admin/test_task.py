@@ -237,7 +237,9 @@ def test_detail_inlines_checkpoints_and_run_available_at(
     }
     assert "bump" in names
     checkpoint_group = next(
-        g for g in groups if g.select_one('a[href*="/django_absurd/checkpoint/"]')
+        g
+        for g in groups
+        if g.select_one('a[href*="/django_absurd/checkpoint/"]') is not None
     )
     checkpoint_state = checkpoint_group.select_one(".field-state")
     assert checkpoint_state is not None
