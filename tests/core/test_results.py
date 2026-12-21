@@ -93,8 +93,8 @@ def test_get_result_failed_has_errors(dj_absurd: AbsurdTestRuntime) -> None:
     assert got.errors[0].traceback.splitlines()[-1] == "ValueError: boom"
 
 
-# Absurd records only the exception's bare class name ("ValueError"), and Django
-# imports exception_class_path, so a failure read back cannot name its class.
+# Absurd records only the exception's bare class name, which Django cannot import:
+# https://github.com/lincolnloop/django-absurd/issues/407
 @pytest.mark.xfail(raises=ImportError, strict=True)
 def test_get_result_error_resolves_its_exception_class(
     dj_absurd: AbsurdTestRuntime,
