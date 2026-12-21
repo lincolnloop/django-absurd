@@ -10,6 +10,7 @@ which program it runs is substituted, and the protocol under test is the real on
 """
 
 import re
+import signal
 import subprocess
 import sys
 
@@ -33,7 +34,7 @@ def test_refuses_a_worker_that_never_reports_readiness() -> None:
     with pytest.raises(RuntimeError, match="never reported readiness"):
         runner.wait_for_worker_ready(silent_child, timeout_s=2.0)
 
-    assert (silent_child.poll() is not None) is True
+    assert silent_child.poll() == -signal.SIGKILL
 
 
 def test_reports_a_crashed_workers_last_output() -> None:
@@ -75,7 +76,7 @@ def test_refuses_a_worker_still_talking_when_its_deadline_passes() -> None:
     with pytest.raises(RuntimeError, match="never reported readiness within 2s"):
         runner.wait_for_worker_ready(chatty_child, timeout_s=2.0)
 
-    assert (chatty_child.poll() is not None) is True
+    assert chatty_child.poll() == -signal.SIGKILL
 
 
 def test_kills_a_worker_that_ignores_the_stop_signal() -> None:
@@ -104,7 +105,7 @@ def test_kills_a_worker_that_ignores_the_stop_signal() -> None:
 
     runner.stop_workers([worker])
 
-    assert (deaf_child.poll() is not None) is True
+    assert deaf_child.poll() == -signal.SIGKILL
 
 
 @pytest.mark.django_db(transaction=True)

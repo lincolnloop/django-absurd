@@ -13,11 +13,14 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def test_admin_mounts_on_the_benchmark_settings() -> None:
     """`reverse` fails unless the admin app, `ROOT_URLCONF` and `urls.py` all hold."""
     completed = run_manage(
-        "shell", "-c", "from django.urls import reverse; print(reverse('admin:index'))"
+        "shell",
+        "--no-imports",
+        "-c",
+        "from django.urls import reverse; print(reverse('admin:index'))",
     )
 
     assert completed.returncode == 0, completed.stdout
-    assert completed.stdout.strip().endswith("/admin/"), completed.stdout
+    assert completed.stdout == "/admin/\n", completed.stderr
 
 
 def test_admin_checks_pass_against_the_benchmark_settings() -> None:
@@ -25,7 +28,9 @@ def test_admin_checks_pass_against_the_benchmark_settings() -> None:
     completed = run_manage("check")
 
     assert completed.returncode == 0, completed.stdout
-    assert "no issues" in completed.stdout, completed.stdout
+    assert completed.stdout == "System check identified no issues (0 silenced).\n", (
+        completed.stderr
+    )
 
 
 def run_manage(*argv: str) -> "subprocess.CompletedProcess[str]":

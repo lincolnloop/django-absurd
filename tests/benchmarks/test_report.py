@@ -500,12 +500,21 @@ def test_carries_an_unstable_measurements_range_into_what_it_derives(
         build_measurement("concurrency_2", {}, {"throughput_per_s": 600.0}),
     ]
 
-    assert (
+    assert render(capsys, tmp_path, "worker_knobs", entries) == (
+        HEADER + "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 300.0 "
+        "|  |  |  | 209-501 | 97.0% | 42.0% | ~ |\n"
+        "| concurrency_2 | saturation | 5000 | 1 | 1 | default | 0.25 | 600.0 "
+        "|  |  |  | 600-600 | 4.0% | 2.0% |  |\n"
+        "\n"
         "Throughput relative to `concurrency_1`:\n"
         "\n"
         "- `concurrency_1`: 1.00x (reps 0.42-2.40x)\n"
         "- `concurrency_2`: 2.00x (reps 1.20-2.87x)\n"
-    ) in render(capsys, tmp_path, "worker_knobs", entries)
+    )
 
 
 def test_derives_from_an_invalid_measurement_rather_than_dropping_it(
@@ -670,12 +679,58 @@ def test_reports_mixed_provenance_when_measurements_disagree(
         ),
     ]
 
-    rendered = render(capsys, tmp_path, "worker_knobs", entries)
-
-    assert "- git sha: mixed (`aaa111`, `bbb222`)\n" in rendered
-    assert (
+    assert render(capsys, tmp_path, "worker_knobs", entries) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: mixed (`aaa111`, `bbb222`)\n"
         "- captured at: 2026-08-27T12:00:00+00:00 .. 2026-08-27T15:00:00+00:00\n"
-    ) in rendered
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
+        "1600-2262), after the run 1904 (cv 11%, 1700-2100), non-durable "
+        "367723 (cv 5%, 324000-380000), 182x without fsync\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| concurrency_2 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
+        "- `concurrency_2`: 1.00x\n"
+    )
 
 
 def test_reports_a_container_limit_as_requested_rather_than_as_measured(
@@ -698,12 +753,55 @@ def test_reports_a_container_limit_as_requested_rather_than_as_measured(
         )
     ]
 
-    rendered = render(capsys, tmp_path, "worker_knobs", entries)
-
-    assert (
-        "- server: shared_buffers 128MB, max_connections 100, requested container "
-        "limits: cpus 4, memory 8g\n"
-    ) in rendered
+    assert render(capsys, tmp_path, "worker_knobs", entries) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus 4, memory 8g\n"
+        "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
+        "1600-2262), after the run 1904 (cv 11%, 1700-2100), non-durable "
+        "367723 (cv 5%, 324000-380000), 182x without fsync\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
+    )
 
 
 def test_reports_mixed_server_resources_when_stages_measured_different_servers(
@@ -723,13 +821,58 @@ def test_reports_mixed_server_resources_when_stages_measured_different_servers(
         ),
     ]
 
-    rendered = render(capsys, tmp_path, "worker_knobs", entries)
-
-    assert (
-        "- server: shared_buffers mixed (128MB, 1GB), "
-        "max_connections mixed (100, 50), "
-        "requested container limits: cpus unknown, memory unknown\n"
-    ) in rendered
+    assert render(capsys, tmp_path, "worker_knobs", entries) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers mixed (128MB, 1GB), max_connections mixed "
+        "(100, 50), requested container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
+        "1600-2262), after the run 1904 (cv 11%, 1700-2100), non-durable "
+        "367723 (cv 5%, 324000-380000), 182x without fsync\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| concurrency_2 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
+        "- `concurrency_2`: 1.00x\n"
+    )
 
 
 def test_says_a_run_on_ram_is_for_comparing_and_not_for_publishing(
@@ -746,16 +889,60 @@ def test_says_a_run_on_ram_is_for_comparing_and_not_for_publishing(
         )
     ]
 
-    rendered = render(capsys, tmp_path, "worker_knobs", entries)
-
-    assert (
-        "- storage: RAM. The data directory is a tmpfs, so fsync costs a memcpy and "
-        "every rate here is for COMPARING configurations. None of them is a "
-        "durable-storage figure, and none may be published as a property of "
-        "django-absurd.\n"
+    assert render(capsys, tmp_path, "worker_knobs", entries) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
+        "1600-2262), after the run 1904 (cv 11%, 1700-2100), non-durable "
+        "367723 (cv 5%, 324000-380000), 182x without fsync\n"
+        "- storage: RAM. The data directory is a tmpfs, so fsync costs a "
+        "memcpy and every rate here is for COMPARING configurations. None of "
+        "them is a durable-storage figure, and none may be published as a "
+        "property of django-absurd.\n"
         "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
-        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster `bench-tmpfs`\n"
-    ) in rendered
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster "
+        "`bench-tmpfs`\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
+    )
 
 
 def test_warns_about_ram_when_only_some_measurements_came_off_it(
@@ -772,18 +959,63 @@ def test_warns_about_ram_when_only_some_measurements_came_off_it(
         build_measurement("concurrency_2", {}, {}),
     ]
 
-    rendered = render(capsys, tmp_path, "worker_knobs", entries)
-
-    assert (
-        "- storage: RAM. The data directory is a tmpfs, so fsync costs a memcpy and "
-        "every rate here is for COMPARING configurations. None of them is a "
-        "durable-storage figure, and none may be published as a property of "
-        "django-absurd.\n"
-    ) in rendered
-    assert (
-        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, "
-        "cluster mixed (`bench-tmpfs`, unnamed)\n"
-    ) in rendered
+    assert render(capsys, tmp_path, "worker_knobs", entries) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
+        "1600-2262), after the run 1904 (cv 11%, 1700-2100), non-durable "
+        "367723 (cv 5%, 324000-380000), 182x without fsync\n"
+        "- storage: RAM. The data directory is a tmpfs, so fsync costs a "
+        "memcpy and every rate here is for COMPARING configurations. None of "
+        "them is a durable-storage figure, and none may be published as a "
+        "property of django-absurd.\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster mixed "
+        "(`bench-tmpfs`, unnamed)\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| concurrency_2 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
+        "- `concurrency_2`: 1.00x\n"
+    )
 
 
 def test_reports_mixed_options_when_stages_were_run_at_different_sizes(
@@ -801,13 +1033,70 @@ def test_reports_mixed_options_when_stages_were_run_at_different_sizes(
         options={**OPTIONS, "reps": 10, "tasks": 60},
     )
 
-    rendered = render(capsys, tmp_path, "worker_knobs", entries)
-
-    assert (
+    assert render(capsys, tmp_path, "worker_knobs", entries) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
         "- options: --durable-seconds 2, --duration stage default, "
-        "--io-seconds 0.05, --max-workers 8, --reps mixed (3, 10), "
-        "--tasks mixed (60, stage default)\n"
-    ) in rendered
+        "--io-seconds 0.05, --max-workers 8, --reps mixed (3, 10), --tasks "
+        "mixed (60, stage default)\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
+        "1600-2262), after the run 1904 (cv 11%, 1700-2100), non-durable "
+        "367723 (cv 5%, 324000-380000), 182x without fsync\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Checkpoint cost\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| flat | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 |  |  |  "
+        "| 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `flat`:\n"
+        "\n"
+        "- `flat`: 1.00x\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        "| measurement | mode | backlog | workers | concurrency | batch | poll "
+        "| tasks/s | e2e p50 s | e2e p90 s | e2e p99 s | rep range | spread | "
+        "cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | "
+        "--- | --- | --- | --- |\n"
+        "| flat | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 |  |  |  "
+        "| 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `flat`:\n"
+        "\n"
+        "- `flat`: 1.00x\n"
+    )
 
 
 def test_renders_scaling_efficiency_for_process_scaling(
@@ -830,12 +1119,21 @@ def test_renders_scaling_efficiency_for_process_scaling(
         ),
     ]
 
-    assert (
+    assert render(capsys, tmp_path, "process_scaling", entries) == (
+        HEADER + "\n"
+        "## Process scaling\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| workers_1 | saturation | 4000 | 1 | 1 | default | 0.25 | 100.0 |  | "
+        " |  | 90-110 | 4.0% | 2.0% |  |\n"
+        "| workers_2 | saturation | 4000 | 2 | 1 | default | 0.25 | 180.0 |  | "
+        " |  | 180-180 | 4.0% | 2.0% |  |\n"
+        "\n"
         "Scaling efficiency `T(N) / (N x T(1))`:\n"
         "\n"
         "- 1 worker(s): 1.00 (reps 0.82-1.22), backlog 4000\n"
         "- 2 worker(s): 0.90 (reps 0.82-1.00), backlog 4000\n"
-    ) in render(capsys, tmp_path, "process_scaling", entries)
+    )
 
 
 def test_says_a_scaling_ladder_measured_at_two_depths_confounded_itself(
@@ -857,18 +1155,27 @@ def test_says_a_scaling_ladder_measured_at_two_depths_confounded_itself(
         ),
     ]
 
-    assert (
+    assert render(capsys, tmp_path, "process_scaling", entries) == (
+        HEADER + "\n"
+        "## Process scaling\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| workers_1 | saturation | 4000 | 1 | 1 | default | 0.25 | 100.0 |  | "
+        " |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| workers_5 | saturation | 10000 | 5 | 1 | default | 0.25 | 300.0 |  "
+        "|  |  | 300-300 | 4.0% | 2.0% |  |\n"
+        "\n"
         "Scaling efficiency `T(N) / (N x T(1))`:\n"
         "\n"
         "- 1 worker(s): 1.00, backlog 4000\n"
         "- 5 worker(s): 0.60, backlog 10000\n"
         "\n"
-        "CONFOUNDED: these rungs drained different backlogs (4000 to 10000, against "
-        "4000 at one worker) and a deeper backlog is slower, so each efficiency "
-        "divides a deeper measurement by a shallower one. Read them as lower bounds "
-        "on the scaling, not as measurements of it; only a ladder run at one depth "
-        "would separate the two.\n"
-    ) in render(capsys, tmp_path, "process_scaling", entries)
+        "CONFOUNDED: these rungs drained different backlogs (4000 to 10000, "
+        "against 4000 at one worker) and a deeper backlog is slower, so each "
+        "efficiency divides a deeper measurement by a shallower one. Read them "
+        "as lower bounds on the scaling, not as measurements of it; only a "
+        "ladder run at one depth would separate the two.\n"
+    )
 
 
 def test_falls_back_to_ratios_when_process_scaling_never_measured_one_worker(
@@ -881,12 +1188,21 @@ def test_falls_back_to_ratios_when_process_scaling_never_measured_one_worker(
         build_measurement("workers_4", {"workers": 4}, {"throughput_per_s": 320.0}),
     ]
 
-    assert (
+    assert render(capsys, tmp_path, "process_scaling", entries) == (
+        HEADER + "\n"
+        "## Process scaling\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| workers_2 | saturation | 5000 | 2 | 1 | default | 0.25 | 180.0 |  | "
+        " |  | 180-180 | 4.0% | 2.0% |  |\n"
+        "| workers_4 | saturation | 5000 | 4 | 1 | default | 0.25 | 320.0 |  | "
+        " |  | 320-320 | 4.0% | 2.0% |  |\n"
+        "\n"
         "Throughput relative to `workers_2`:\n"
         "\n"
         "- `workers_2`: 1.00x\n"
         "- `workers_4`: 1.78x\n"
-    ) in render(capsys, tmp_path, "process_scaling", entries)
+    )
 
 
 def test_renders_async_over_sync_ratio_for_sync_vs_async(
@@ -919,9 +1235,20 @@ def test_renders_async_over_sync_ratio_for_sync_vs_async(
         ),
     ]
 
-    assert (
-        "Async / sync throughput ratio at the same IO wait:\n\n- concurrency 4: 2.00x\n"
-    ) in render(capsys, tmp_path, "sync_vs_async", entries)
+    assert render(capsys, tmp_path, "sync_vs_async", entries) == (
+        HEADER + "\n"
+        "## Sync vs async\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| async_c4 | saturation | 5000 | 1 | 4 | default | 0.25 | 200.0 |  |  "
+        "|  | 200-200 | 4.0% | 2.0% |  |\n"
+        "| sync_c4 | saturation | 5000 | 1 | 4 | default | 0.25 | 100.0 |  |  "
+        "|  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Async / sync throughput ratio at the same IO wait:\n"
+        "\n"
+        "- concurrency 4: 2.00x\n"
+    )
 
 
 def test_renders_checkpoint_multiplier_for_checkpoint_cost(
@@ -936,9 +1263,20 @@ def test_renders_checkpoint_multiplier_for_checkpoint_cost(
         ),
     ]
 
-    assert (
-        "Checkpoint cost:\n\n- one `run_steps` task costs 4.00x a flat no-op task\n"
-    ) in render(capsys, tmp_path, "checkpoint_cost", entries)
+    assert render(capsys, tmp_path, "checkpoint_cost", entries) == (
+        HEADER + "\n"
+        "## Checkpoint cost\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| flat | saturation | 5000 | 1 | 1 | default | 0.25 | 400.0 |  |  |  "
+        "| 400-400 | 4.0% | 2.0% |  |\n"
+        "| workflow | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 |  |  "
+        "|  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Checkpoint cost:\n"
+        "\n"
+        "- one `run_steps` task costs 4.00x a flat no-op task\n"
+    )
 
 
 def test_falls_back_to_ratios_when_checkpoint_cost_lost_half_its_pair(
@@ -949,8 +1287,17 @@ def test_falls_back_to_ratios_when_checkpoint_cost_lost_half_its_pair(
     stage with one row still deserves a table with a number under it."""
     entries = [build_measurement("flat", {}, {"throughput_per_s": 400.0})]
 
-    assert ("Throughput relative to `flat`:\n\n- `flat`: 1.00x\n") in render(
-        capsys, tmp_path, "checkpoint_cost", entries
+    assert render(capsys, tmp_path, "checkpoint_cost", entries) == (
+        HEADER + "\n"
+        "## Checkpoint cost\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| flat | saturation | 5000 | 1 | 1 | default | 0.25 | 400.0 |  |  |  "
+        "| 400-400 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `flat`:\n"
+        "\n"
+        "- `flat`: 1.00x\n"
     )
 
 
@@ -966,9 +1313,52 @@ def test_renders_the_per_step_cost_for_durable_checkpoints(
     """
     entries = build_durable_checkpoint_entries()
 
-    rendered = render(capsys, tmp_path, "durable_checkpoints", entries)
-
-    assert (
+    assert render(capsys, tmp_path, "durable_checkpoints", entries) == (
+        HEADER + "\n"
+        "## Durable checkpoints\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| steps0_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 | "
+        " |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| steps4_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 99.0 |  "
+        "|  |  | 99-99 | 4.0% | 2.0% |  |\n"
+        "| steps40_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 84.0 | "
+        " |  |  | 84-84 | 4.0% | 2.0% |  |\n"
+        "| steps0_long | saturation | 5000 | 1 | 1 | default | 0.25 | 10.0 |  "
+        "|  |  | 10-10 | 4.0% | 2.0% |  |\n"
+        "| steps4_long | saturation | 5000 | 1 | 1 | default | 0.25 | 10.0 |  "
+        "|  |  | 9.99-9.99 | 4.0% | 2.0% |  |\n"
+        "| steps40_long | saturation | 5000 | 1 | 1 | default | 0.25 | 9.8 |  "
+        "|  |  | 9.8-9.8 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `steps0_brief`: 200 commits/s per worker connection (100.0 x 2.00 / "
+        "1), 9%-12% of the durable ceiling across both probes — client-bound\n"
+        "- `steps4_brief`: 990 commits/s per worker connection (99.0 x 10.00 / "
+        "1), 44%-62% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_brief`: 6888 commits/s per worker connection (84.0 x 82.00 "
+        "/ 1), 305%-430% of the durable ceiling across both probes — "
+        "connection-bound\n"
+        "- `steps0_long`: 20 commits/s per worker connection (10.0 x 2.00 / "
+        "1), 1%-1% of the durable ceiling across both probes — client-bound\n"
+        "- `steps4_long`: 100 commits/s per worker connection (10.0 x 10.00 / "
+        "1), 4%-6% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_long`: 804 commits/s per worker connection (9.8 x 82.00 / "
+        "1), 36%-50% of the durable ceiling across both probes — client-bound\n"
+        "\n"
+        "Per-task cost (median rep, ms/task; server time is summed over every "
+        "backend the phase used, so above one worker it counts concurrent work "
+        "against one wall clock):\n"
+        "\n"
+        "- `steps0_brief`: 2.00 wall = 1.00 server + 1.00 client\n"
+        "- `steps4_brief`: 6.80 wall = 3.40 server + 3.40 client\n"
+        "- `steps40_brief`: 74.00 wall = 37.00 server + 37.00 client\n"
+        "- `steps0_long`: 4.00 wall = 2.00 server + 2.00 client\n"
+        "- `steps4_long`: 9.60 wall = 4.80 server + 4.80 client\n"
+        "- `steps40_long`: 60.00 wall = 30.00 server + 30.00 client\n"
+        "\n"
         "Per-step cost over the 0-step arm of the same body (median rep):\n"
         "\n"
         "- `steps4_brief`: 0.60 ms server, 2.00 commits per step\n"
@@ -977,19 +1367,18 @@ def test_renders_the_per_step_cost_for_durable_checkpoints(
         "- `steps4_long`: 0.70 ms server, 2.00 commits per step\n"
         "- `steps40_long`: 0.70 ms server, 2.00 commits per step\n"
         "- 0.75 s body: a step at 40 costs 1.00x what it costs at 4\n"
-    ) in rendered
-    assert (
+        "\n"
         "What the checkpoints cost the body, against that same control:\n"
         "\n"
-        "- `steps4_brief`: 4 steps cost 1.0% of throughput "
-        "(99 against 100 tasks/s)\n"
-        "- `steps40_brief`: 40 steps cost 16.0% of throughput "
-        "(84 against 100 tasks/s)\n"
-        "- `steps4_long`: 4 steps cost 0.1% of throughput "
-        "(9.99 against 10 tasks/s)\n"
-        "- `steps40_long`: 40 steps cost 2.0% of throughput "
-        "(9.8 against 10 tasks/s)\n"
-    ) in rendered
+        "- `steps4_brief`: 4 steps cost 1.0% of throughput (99 against 100 "
+        "tasks/s)\n"
+        "- `steps40_brief`: 40 steps cost 16.0% of throughput (84 against 100 "
+        "tasks/s)\n"
+        "- `steps4_long`: 4 steps cost 0.1% of throughput (9.99 against 10 "
+        "tasks/s)\n"
+        "- `steps40_long`: 40 steps cost 2.0% of throughput (9.8 against 10 "
+        "tasks/s)\n"
+    )
 
 
 def test_says_a_per_step_cost_has_no_server_split_without_statement_stats(
@@ -1006,14 +1395,59 @@ def test_says_a_per_step_cost_has_no_server_split_without_statement_stats(
         for entry in build_durable_checkpoint_entries()
     ]
 
-    assert (
+    assert render(capsys, tmp_path, "durable_checkpoints", entries) == (
+        HEADER + "\n"
+        "## Durable checkpoints\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| steps0_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 | "
+        " |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| steps4_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 99.0 |  "
+        "|  |  | 99-99 | 4.0% | 2.0% |  |\n"
+        "| steps40_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 84.0 | "
+        " |  |  | 84-84 | 4.0% | 2.0% |  |\n"
+        "| steps0_long | saturation | 5000 | 1 | 1 | default | 0.25 | 10.0 |  "
+        "|  |  | 10-10 | 4.0% | 2.0% |  |\n"
+        "| steps4_long | saturation | 5000 | 1 | 1 | default | 0.25 | 10.0 |  "
+        "|  |  | 9.99-9.99 | 4.0% | 2.0% |  |\n"
+        "| steps40_long | saturation | 5000 | 1 | 1 | default | 0.25 | 9.8 |  "
+        "|  |  | 9.8-9.8 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `steps0_brief`: 200 commits/s per worker connection (100.0 x 2.00 / "
+        "1), 9%-12% of the durable ceiling across both probes — client-bound\n"
+        "- `steps4_brief`: 990 commits/s per worker connection (99.0 x 10.00 / "
+        "1), 44%-62% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_brief`: 6888 commits/s per worker connection (84.0 x 82.00 "
+        "/ 1), 305%-430% of the durable ceiling across both probes — "
+        "connection-bound\n"
+        "- `steps0_long`: 20 commits/s per worker connection (10.0 x 2.00 / "
+        "1), 1%-1% of the durable ceiling across both probes — client-bound\n"
+        "- `steps4_long`: 100 commits/s per worker connection (10.0 x 10.00 / "
+        "1), 4%-6% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_long`: 804 commits/s per worker connection (9.8 x 82.00 / "
+        "1), 36%-50% of the durable ceiling across both probes — client-bound\n"
+        "\n"
         "Per-step cost over the 0-step arm of the same body (median rep):\n"
         "\n"
         "- `steps4_brief`: 2.00 commits per step, server time not itemised\n"
         "- `steps40_brief`: 2.00 commits per step, server time not itemised\n"
         "- `steps4_long`: 2.00 commits per step, server time not itemised\n"
         "- `steps40_long`: 2.00 commits per step, server time not itemised\n"
-    ) in render(capsys, tmp_path, "durable_checkpoints", entries)
+        "\n"
+        "What the checkpoints cost the body, against that same control:\n"
+        "\n"
+        "- `steps4_brief`: 4 steps cost 1.0% of throughput (99 against 100 "
+        "tasks/s)\n"
+        "- `steps40_brief`: 40 steps cost 16.0% of throughput (84 against 100 "
+        "tasks/s)\n"
+        "- `steps4_long`: 4 steps cost 0.1% of throughput (9.99 against 10 "
+        "tasks/s)\n"
+        "- `steps40_long`: 40 steps cost 2.0% of throughput (9.8 against 10 "
+        "tasks/s)\n"
+    )
 
 
 def test_says_a_durable_checkpoint_arm_measured_nothing_rather_than_dividing_by_it(
@@ -1027,17 +1461,70 @@ def test_says_a_durable_checkpoint_arm_measured_nothing_rather_than_dividing_by_
         for entry in build_durable_checkpoint_entries()
     ]
 
-    rendered = render(capsys, tmp_path, "durable_checkpoints", entries)
-
-    assert (
+    assert render(capsys, tmp_path, "durable_checkpoints", entries) == (
+        HEADER + "\n"
+        "## Durable checkpoints\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| steps0_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 | "
+        " |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| steps4_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 99.0 |  "
+        "|  |  | 99-99 | 4.0% | 2.0% |  |\n"
+        "| steps40_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 0.0 |  "
+        "|  |  | 84-84 | 4.0% | 2.0% |  |\n"
+        "| steps0_long | saturation | 5000 | 1 | 1 | default | 0.25 | 10.0 |  "
+        "|  |  | 10-10 | 4.0% | 2.0% |  |\n"
+        "| steps4_long | saturation | 5000 | 1 | 1 | default | 0.25 | 10.0 |  "
+        "|  |  | 9.99-9.99 | 4.0% | 2.0% |  |\n"
+        "| steps40_long | saturation | 5000 | 1 | 1 | default | 0.25 | 9.8 |  "
+        "|  |  | 9.8-9.8 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `steps0_brief`: 200 commits/s per worker connection (100.0 x 2.00 / "
+        "1), 9%-12% of the durable ceiling across both probes — client-bound\n"
+        "- `steps4_brief`: 990 commits/s per worker connection (99.0 x 10.00 / "
+        "1), 44%-62% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_brief`: commits per task not recorded, so nothing says "
+        "what bound it\n"
+        "- `steps0_long`: 20 commits/s per worker connection (10.0 x 2.00 / "
+        "1), 1%-1% of the durable ceiling across both probes — client-bound\n"
+        "- `steps4_long`: 100 commits/s per worker connection (10.0 x 10.00 / "
+        "1), 4%-6% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_long`: 804 commits/s per worker connection (9.8 x 82.00 / "
+        "1), 36%-50% of the durable ceiling across both probes — client-bound\n"
+        "\n"
+        "Per-task cost (median rep, ms/task; server time is summed over every "
+        "backend the phase used, so above one worker it counts concurrent work "
+        "against one wall clock):\n"
+        "\n"
+        "- `steps0_brief`: 2.00 wall = 1.00 server + 1.00 client\n"
+        "- `steps4_brief`: 6.80 wall = 3.40 server + 3.40 client\n"
+        "- `steps40_brief`: no statement stats recorded, so nothing itemises "
+        "it\n"
+        "- `steps0_long`: 4.00 wall = 2.00 server + 2.00 client\n"
+        "- `steps4_long`: 9.60 wall = 4.80 server + 4.80 client\n"
+        "- `steps40_long`: 60.00 wall = 30.00 server + 30.00 client\n"
+        "\n"
+        "Per-step cost over the 0-step arm of the same body (median rep):\n"
+        "\n"
         "- `steps4_brief`: 0.60 ms server, 2.00 commits per step\n"
         "- `steps40_brief`: measured nothing\n"
-    ) in rendered
-    assert (
-        "- `steps4_brief`: 4 steps cost 1.0% of throughput "
-        "(99 against 100 tasks/s)\n"
+        "- `steps4_long`: 0.70 ms server, 2.00 commits per step\n"
+        "- `steps40_long`: 0.70 ms server, 2.00 commits per step\n"
+        "- 0.75 s body: a step at 40 costs 1.00x what it costs at 4\n"
+        "\n"
+        "What the checkpoints cost the body, against that same control:\n"
+        "\n"
+        "- `steps4_brief`: 4 steps cost 1.0% of throughput (99 against 100 "
+        "tasks/s)\n"
         "- `steps40_brief`: measured nothing\n"
-    ) in rendered
+        "- `steps4_long`: 4 steps cost 0.1% of throughput (9.99 against 10 "
+        "tasks/s)\n"
+        "- `steps40_long`: 40 steps cost 2.0% of throughput (9.8 against 10 "
+        "tasks/s)\n"
+    )
 
 
 def test_says_a_durable_checkpoint_control_measured_nothing(
@@ -1051,17 +1538,69 @@ def test_says_a_durable_checkpoint_control_measured_nothing(
         for entry in build_durable_checkpoint_entries()
     ]
 
-    rendered = render(capsys, tmp_path, "durable_checkpoints", entries)
-
-    assert (
-        "- 0.05 s body: its 0-step control measured nothing, so no cost derives\n"
+    assert render(capsys, tmp_path, "durable_checkpoints", entries) == (
+        HEADER + "\n"
+        "## Durable checkpoints\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| steps0_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 0.0 |  "
+        "|  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| steps4_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 99.0 |  "
+        "|  |  | 99-99 | 4.0% | 2.0% |  |\n"
+        "| steps40_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 84.0 | "
+        " |  |  | 84-84 | 4.0% | 2.0% |  |\n"
+        "| steps0_long | saturation | 5000 | 1 | 1 | default | 0.25 | 10.0 |  "
+        "|  |  | 10-10 | 4.0% | 2.0% |  |\n"
+        "| steps4_long | saturation | 5000 | 1 | 1 | default | 0.25 | 10.0 |  "
+        "|  |  | 9.99-9.99 | 4.0% | 2.0% |  |\n"
+        "| steps40_long | saturation | 5000 | 1 | 1 | default | 0.25 | 9.8 |  "
+        "|  |  | 9.8-9.8 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `steps0_brief`: commits per task not recorded, so nothing says what "
+        "bound it\n"
+        "- `steps4_brief`: 990 commits/s per worker connection (99.0 x 10.00 / "
+        "1), 44%-62% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_brief`: 6888 commits/s per worker connection (84.0 x 82.00 "
+        "/ 1), 305%-430% of the durable ceiling across both probes — "
+        "connection-bound\n"
+        "- `steps0_long`: 20 commits/s per worker connection (10.0 x 2.00 / "
+        "1), 1%-1% of the durable ceiling across both probes — client-bound\n"
+        "- `steps4_long`: 100 commits/s per worker connection (10.0 x 10.00 / "
+        "1), 4%-6% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_long`: 804 commits/s per worker connection (9.8 x 82.00 / "
+        "1), 36%-50% of the durable ceiling across both probes — client-bound\n"
+        "\n"
+        "Per-task cost (median rep, ms/task; server time is summed over every "
+        "backend the phase used, so above one worker it counts concurrent work "
+        "against one wall clock):\n"
+        "\n"
+        "- `steps0_brief`: no statement stats recorded, so nothing itemises it\n"
+        "- `steps4_brief`: 6.80 wall = 3.40 server + 3.40 client\n"
+        "- `steps40_brief`: 74.00 wall = 37.00 server + 37.00 client\n"
+        "- `steps0_long`: 4.00 wall = 2.00 server + 2.00 client\n"
+        "- `steps4_long`: 9.60 wall = 4.80 server + 4.80 client\n"
+        "- `steps40_long`: 60.00 wall = 30.00 server + 30.00 client\n"
+        "\n"
+        "Per-step cost over the 0-step arm of the same body (median rep):\n"
+        "\n"
+        "- 0.05 s body: its 0-step control measured nothing, so no cost "
+        "derives\n"
         "- `steps4_long`: 0.70 ms server, 2.00 commits per step\n"
-    ) in rendered
-    assert (
-        "- 0.05 s body: its 0-step control measured nothing, so no cost derives\n"
-        "- `steps4_long`: 4 steps cost 0.1% of throughput "
-        "(9.99 against 10 tasks/s)\n"
-    ) in rendered
+        "- `steps40_long`: 0.70 ms server, 2.00 commits per step\n"
+        "- 0.75 s body: a step at 40 costs 1.00x what it costs at 4\n"
+        "\n"
+        "What the checkpoints cost the body, against that same control:\n"
+        "\n"
+        "- 0.05 s body: its 0-step control measured nothing, so no cost "
+        "derives\n"
+        "- `steps4_long`: 4 steps cost 0.1% of throughput (9.99 against 10 "
+        "tasks/s)\n"
+        "- `steps40_long`: 40 steps cost 2.0% of throughput (9.8 against 10 "
+        "tasks/s)\n"
+    )
 
 
 def test_falls_back_to_ratios_when_durable_checkpoints_lost_its_control_arm(
@@ -1080,8 +1619,48 @@ def test_falls_back_to_ratios_when_durable_checkpoints_lost_its_control_arm(
         if entry["spec"]["task_kwargs"]["step_count"]
     ]
 
-    assert ("Throughput relative to `steps4_brief`:\n\n- `steps4_brief`: 1.00x\n") in (
-        render(capsys, tmp_path, "durable_checkpoints", entries)
+    assert render(capsys, tmp_path, "durable_checkpoints", entries) == (
+        HEADER + "\n"
+        "## Durable checkpoints\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| steps4_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 99.0 |  "
+        "|  |  | 99-99 | 4.0% | 2.0% |  |\n"
+        "| steps40_brief | saturation | 5000 | 1 | 1 | default | 0.25 | 84.0 | "
+        " |  |  | 84-84 | 4.0% | 2.0% |  |\n"
+        "| steps4_long | saturation | 5000 | 1 | 1 | default | 0.25 | 10.0 |  "
+        "|  |  | 9.99-9.99 | 4.0% | 2.0% |  |\n"
+        "| steps40_long | saturation | 5000 | 1 | 1 | default | 0.25 | 9.8 |  "
+        "|  |  | 9.8-9.8 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `steps4_brief`: 990 commits/s per worker connection (99.0 x 10.00 / "
+        "1), 44%-62% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_brief`: 6888 commits/s per worker connection (84.0 x 82.00 "
+        "/ 1), 305%-430% of the durable ceiling across both probes — "
+        "connection-bound\n"
+        "- `steps4_long`: 100 commits/s per worker connection (10.0 x 10.00 / "
+        "1), 4%-6% of the durable ceiling across both probes — client-bound\n"
+        "- `steps40_long`: 804 commits/s per worker connection (9.8 x 82.00 / "
+        "1), 36%-50% of the durable ceiling across both probes — client-bound\n"
+        "\n"
+        "Per-task cost (median rep, ms/task; server time is summed over every "
+        "backend the phase used, so above one worker it counts concurrent work "
+        "against one wall clock):\n"
+        "\n"
+        "- `steps4_brief`: 6.80 wall = 3.40 server + 3.40 client\n"
+        "- `steps40_brief`: 74.00 wall = 37.00 server + 37.00 client\n"
+        "- `steps4_long`: 9.60 wall = 4.80 server + 4.80 client\n"
+        "- `steps40_long`: 60.00 wall = 30.00 server + 30.00 client\n"
+        "\n"
+        "Throughput relative to `steps4_brief`:\n"
+        "\n"
+        "- `steps4_brief`: 1.00x\n"
+        "- `steps40_brief`: 0.85x\n"
+        "- `steps4_long`: 0.10x\n"
+        "- `steps40_long`: 0.10x\n"
     )
 
 
@@ -1143,30 +1722,38 @@ def test_renders_what_a_bigger_table_cost_for_size_vs_depth(
     dead ones a drain leaves behind, and the row counts print beside the ratios
     because that split is only readable against them.
     """
-    rendered = render(capsys, tmp_path, "size_vs_depth", build_size_vs_depth_entries())
-
-    assert (
+    assert render(capsys, tmp_path, "size_vs_depth", build_size_vs_depth_entries()) == (
+        HEADER + "\n"
+        "## Size vs depth\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| fresh_table | saturation | 5000 | 1 | 1 | default | 0.25 | 360.6 |  "
+        "|  |  | 360.6-360.6 | 4.0% | 2.0% |  |\n"
+        "| aged_table | saturation | 5000 | 1 | 1 | default | 0.25 | 147.0 |  "
+        "|  |  | 147-147 | 4.0% | 2.0% |  |\n"
+        "| vacuumed_table | saturation | 5000 | 1 | 1 | default | 0.25 | 300.0 "
+        "|  |  |  | 300-300 | 4.0% | 2.0% |  |\n"
+        "\n"
         "Rows the queue tables held when each drain started:\n"
         "\n"
-        "| measurement | task rows | dead task rows | tasks MB | run rows "
-        "| dead run rows | runs MB |\n"
+        "| measurement | task rows | dead task rows | tasks MB | run rows | "
+        "dead run rows | runs MB |\n"
         "| --- | --- | --- | --- | --- | --- | --- |\n"
         "| fresh_table | 5000 | 0 | 1.5 | 5000 | 0 | 1.3 |\n"
         "| aged_table | 20000 | 120 | 6.1 | 20000 | 30000 | 9.4 |\n"
         "| vacuumed_table | 20000 | 0 | 6.1 | 20000 | 0 | 9.4 |\n"
-    ) in rendered
-    assert (
-        "Throughput against `fresh_table`, which drained the same 5000 pending tasks "
-        "on a table holding nothing else:\n"
+        "\n"
+        "Throughput against `fresh_table`, which drained the same 5000 pending "
+        "tasks on a table holding nothing else:\n"
         "\n"
         "- `fresh_table`: 1.00x, no ballast\n"
         "- `aged_table`: 0.41x, 15000 tasks of ballast\n"
         "- `vacuumed_table`: 0.83x, 15000 tasks of ballast, vacuumed\n"
         "\n"
-        "A ratio below 1 is table SIZE, every arm having drained the same pending "
-        "work; what the vacuumed arm gives back of it is the share that was dead rows "
-        "rather than live ones.\n"
-    ) in rendered
+        "A ratio below 1 is table SIZE, every arm having drained the same "
+        "pending work; what the vacuumed arm gives back of it is the share "
+        "that was dead rows rather than live ones.\n"
+    )
 
 
 def test_says_nothing_derives_when_the_fresh_size_vs_depth_arm_measured_no_rate(
@@ -1187,8 +1774,17 @@ def test_says_nothing_derives_when_the_fresh_size_vs_depth_arm_measured_no_rate(
         ),
     ]
 
-    assert ("Reference measurement measured nothing; nothing derived.\n") in render(
-        capsys, tmp_path, "size_vs_depth", entries
+    assert render(capsys, tmp_path, "size_vs_depth", entries) == (
+        HEADER + "\n"
+        "## Size vs depth\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| fresh_table | saturation | 5000 | 1 | 1 | default | 0.25 | 0.0 |  | "
+        " |  | 0-0 | 4.0% | 2.0% |  |\n"
+        "| aged_table | saturation | 5000 | 1 | 1 | default | 0.25 | 147.0 |  "
+        "|  |  | 147-147 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Reference measurement measured nothing; nothing derived.\n"
     )
 
 
@@ -1232,21 +1828,24 @@ def test_renders_cleanup_columns_and_the_size_ratio_for_cleanup_vs_size(
         build_cleanup_measurement("limit100k_4x", 4_000_000, 100_000, 900.0, 111_000.0),
     ]
 
-    rendered = render(capsys, tmp_path, "cleanup_vs_size", entries)
-
-    assert (
-        "| measurement | rows | limit | ms/call | deletes/s | deleted "
-        "| rep range | spread | cv | notes |\n"
-    ) in rendered
-    assert (
+    assert render(capsys, tmp_path, "cleanup_vs_size", entries) == (
+        HEADER + "\n"
+        "## Cleanup vs size\n"
+        "\n"
+        "| measurement | rows | limit | ms/call | deletes/s | deleted | rep "
+        "range | spread | cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
         "| limit1k_1x | 1000000 | 1000 | 12.0 | 81300 | 5000 | "
         "8.13e+04-8.13e+04 | 4.0% | 2.0% |  |\n"
-    ) in rendered
-    assert (
+        "| limit1k_4x | 4000000 | 1000 | 48.0 | 20800 | 5000 | "
+        "2.08e+04-2.08e+04 | 4.0% | 2.0% |  |\n"
+        "| limit100k_4x | 4000000 | 100000 | 900.0 | 111000 | 5000 | "
+        "1.11e+05-1.11e+05 | 4.0% | 2.0% |  |\n"
+        "\n"
         "Cost of one call against the table it scans, at one batch size:\n"
         "\n"
         "- `limit1k_4x`: 4.00x `limit1k_1x`'s ms/call for 4.0x the rows\n"
-    ) in rendered
+    )
 
 
 def test_derives_no_cleanup_size_ratio_until_a_second_table_size_has_run(
@@ -1254,13 +1853,16 @@ def test_derives_no_cleanup_size_ratio_until_a_second_table_size_has_run(
 ) -> None:
     """The ratio needs two sizes at one batch size, and the results file is rewritten
     after every arm — so mid-run there is one arm on disk and a table is all it earns.
-
-    Asserted by where the report ENDS: a derived block would be appended after the
-    row, so the row being the last line is what says none was.
     """
     entries = [build_cleanup_measurement("limit1k_1x", 1_000_000, 1000, 12.0, 81_300.0)]
 
-    assert render(capsys, tmp_path, "cleanup_vs_size", entries).endswith(
+    assert render(capsys, tmp_path, "cleanup_vs_size", entries) == (
+        HEADER + "\n"
+        "## Cleanup vs size\n"
+        "\n"
+        "| measurement | rows | limit | ms/call | deletes/s | deleted | rep "
+        "range | spread | cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
         "| limit1k_1x | 1000000 | 1000 | 12.0 | 81300 | 5000 | "
         "8.13e+04-8.13e+04 | 4.0% | 2.0% |  |\n"
     )
@@ -1276,18 +1878,22 @@ def test_renders_idle_slots_and_the_barrier_ratio_for_batch_barrier(
         build_barrier_measurement("mixed", 20, 12.0, 14.0),
     ]
 
-    rendered = render(capsys, tmp_path, "batch_barrier", entries)
-
-    assert (
-        "| measurement | tasks | slow | idle slot s | tasks/s "
-        "| rep range | spread | cv | notes |\n"
-    ) in rendered
-    assert (
+    assert render(capsys, tmp_path, "batch_barrier", entries) == (
+        HEADER + "\n"
+        "## Batch barrier\n"
+        "\n"
+        "| measurement | tasks | slow | idle slot s | tasks/s | rep range | "
+        "spread | cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| uniform | 420 | 0 | 0.40 | 17.5 | 17.5-17.5 | 4.0% | 2.0% |  |\n"
+        "| mixed | 420 | 20 | 12.00 | 14.0 | 14-14 | 4.0% | 2.0% |  |\n"
+        "\n"
         "Idle slot-seconds against a backlog that still held work:\n"
         "\n"
         "- `uniform`: 0.40 idle slot-s at 17.5 tasks/s\n"
-        "- `mixed`: 12.00 idle slot-s at 14.0 tasks/s — 30.00x the uniform control\n"
-    ) in rendered
+        "- `mixed`: 12.00 idle slot-s at 14.0 tasks/s — 30.00x the uniform "
+        "control\n"
+    )
 
 
 def test_renders_sleeper_states_and_the_control_ratio_for_parked_runs(
@@ -1301,20 +1907,26 @@ def test_renders_sleeper_states_and_the_control_ratio_for_parked_runs(
         build_parked_measurement("sleepers_async", 16, 16, 0, 99.0),
     ]
 
-    rendered = render(capsys, tmp_path, "parked_runs", entries)
-
-    assert (
-        "| measurement | tasks | parked | asleep at worst | running at worst "
-        "| tasks/s | rep range | spread | cv | notes |\n"
-    ) in rendered
-    assert (
+    assert render(capsys, tmp_path, "parked_runs", entries) == (
+        HEADER + "\n"
+        "## Parked runs\n"
+        "\n"
+        "| measurement | tasks | parked | asleep at worst | running at worst | "
+        "tasks/s | rep range | spread | cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| control | 2000 | 0 | 0 | 0 | 100.0 | 100-100 | 4.0% | 2.0% |  |\n"
+        "| sleepers_sync | 2000 | 16 | 16 | 0 | 98.0 | 98-98 | 4.0% | 2.0% |  "
+        "|\n"
+        "| sleepers_async | 2000 | 16 | 16 | 0 | 99.0 | 99-99 | 4.0% | 2.0% |  "
+        "|\n"
+        "\n"
         "What the parked runs cost the drain beside them:\n"
         "\n"
-        "- `sleepers_sync`: 16 of 16 asleep throughout, 0 ever running, "
-        "0.98x the control's throughput\n"
-        "- `sleepers_async`: 16 of 16 asleep throughout, 0 ever running, "
-        "0.99x the control's throughput\n"
-    ) in rendered
+        "- `sleepers_sync`: 16 of 16 asleep throughout, 0 ever running, 0.98x "
+        "the control's throughput\n"
+        "- `sleepers_async`: 16 of 16 asleep throughout, 0 ever running, 0.99x "
+        "the control's throughput\n"
+    )
 
 
 def test_renders_page_costs_and_plan_shapes_for_admin_at_volume(
@@ -1327,22 +1939,25 @@ def test_renders_page_costs_and_plan_shapes_for_admin_at_volume(
         build_admin_measurement("tasks_last_page", 739.0, 8, 1_000_000),
     ]
 
-    rendered = render(capsys, tmp_path, "admin_at_volume", entries)
-
-    assert (
-        "| measurement | rows | rendered | queries | ms | rep range "
-        "| spread | cv | notes |\n"
-    ) in rendered
-    assert (
-        "| tasks_unfiltered | 1000000 | 1000000 | 8 | 285.0 | 285-285 "
-        "| 4.0% | 2.0% |  |\n"
-    ) in rendered
-    assert (
+    assert render(capsys, tmp_path, "admin_at_volume", entries) == (
+        HEADER + "\n"
+        "## Admin at volume\n"
+        "\n"
+        "| measurement | rows | rendered | queries | ms | rep range | spread | "
+        "cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| tasks_unfiltered | 1000000 | 1000000 | 8 | 285.0 | 285-285 | 4.0% | "
+        "2.0% |  |\n"
+        "| tasks_last_page | 1000000 | 1000000 | 8 | 739.0 | 739-739 | 4.0% | "
+        "2.0% |  |\n"
+        "\n"
         "Plans behind each page, by the node that decides its cost:\n"
         "\n"
         "- `tasks_unfiltered` count: `Aggregate`\n"
         "- `tasks_unfiltered` page: `Limit`\n"
-    ) in rendered
+        "- `tasks_last_page` count: `Aggregate`\n"
+        "- `tasks_last_page` page: `Limit`\n"
+    )
 
 
 def build_admin_measurement(
@@ -1384,12 +1999,16 @@ def test_derives_nothing_for_parked_runs_until_a_sleeper_arm_has_run(
 ) -> None:
     """The control runs first and the file is rewritten after every arm, so mid-run
     there is a control and nothing to compare it with.
-
-    Asserted by where the report ends: a derived block would follow the last row.
     """
     entries = [build_parked_measurement("control", 0, 0, 0, 100.0)]
 
-    assert render(capsys, tmp_path, "parked_runs", entries).endswith(
+    assert render(capsys, tmp_path, "parked_runs", entries) == (
+        HEADER + "\n"
+        "## Parked runs\n"
+        "\n"
+        "| measurement | tasks | parked | asleep at worst | running at worst | "
+        "tasks/s | rep range | spread | cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
         "| control | 2000 | 0 | 0 | 0 | 100.0 | 100-100 | 4.0% | 2.0% |  |\n"
     )
 
@@ -1457,8 +2076,6 @@ def test_derives_no_cleanup_size_ratio_from_a_refused_smaller_arm(
     """The ratio divides by the shorter table's ms/call, and a refused arm summarizes
     to an empty median — so there is no baseline to divide by, and a run that napped
     through the 250,000-row arm must not report the million-row one as its own ratio.
-
-    Asserted by where the report ends: a derived block would follow the last row.
     """
     entries = [
         {
@@ -1468,9 +2085,17 @@ def test_derives_no_cleanup_size_ratio_from_a_refused_smaller_arm(
         build_cleanup_measurement("limit1k_4x", 1_000_000, 1000, 608.0, 1655.0),
     ]
 
-    assert render(capsys, tmp_path, "cleanup_vs_size", entries).endswith(
-        "| limit1k_4x | 1000000 | 1000 | 608.0 | 1655 | 5000 | "
-        "1655-1655 | 4.0% | 2.0% |  |\n"
+    assert render(capsys, tmp_path, "cleanup_vs_size", entries) == (
+        HEADER + "\n"
+        "## Cleanup vs size\n"
+        "\n"
+        "| measurement | rows | limit | ms/call | deletes/s | deleted | rep "
+        "range | spread | cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| limit1k_1x | 250000 | 1000 | 0.0 | 0 | 0 | 8335-8335 | 4.0% | 2.0% "
+        "|  |\n"
+        "| limit1k_4x | 1000000 | 1000 | 608.0 | 1655 | 5000 | 1655-1655 | "
+        "4.0% | 2.0% |  |\n"
     )
 
 
@@ -1521,22 +2146,28 @@ def test_renders_idle_polling_tax_and_latency_ratios_for_poll_interval(
         {"poll_interval": 1.0, "workers": 4, "claims_per_s_per_worker": 0.99},
     ]
 
-    rendered = render(capsys, tmp_path, "poll_interval", entries, idle_probes=probes)
-
-    assert (
+    assert render(capsys, tmp_path, "poll_interval", entries, idle_probes=probes) == (
+        HEADER + "\n"
+        "## Poll interval\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| poll_0.25 | rate |  | 1 | 1 | default | 0.25 | 100.0 | 0.0200 | "
+        "0.0300 | 0.0500 | 0.02-0.02 | 4.0% | 2.0% |  |\n"
+        "| poll_1 | rate |  | 1 | 1 | default | 1 | 100.0 | 0.0600 | 0.0300 | "
+        "0.0500 | 0.06-0.06 | 4.0% | 2.0% |  |\n"
+        "\n"
         "Idle polling tax (workers parked on an empty queue):\n"
         "\n"
         "| poll interval s | workers | claims/s/worker | 1/poll_interval |\n"
         "| --- | --- | --- | --- |\n"
         "| 0.05 | 4 | 19.80 | 20.00 |\n"
         "| 1 | 4 | 0.99 | 1.00 |\n"
-    ) in rendered
-    assert (
+        "\n"
         "End-to-end p50 relative to `poll_0.25`:\n"
         "\n"
         "- `poll_0.25`: 1.00x\n"
         "- `poll_1`: 3.00x\n"
-    ) in rendered
+    )
 
 
 def test_says_what_bound_each_saturation_measurement(
@@ -1584,22 +2215,50 @@ def test_says_what_bound_each_saturation_measurement(
         build_measurement("rate_25pct", {"mode": "rate"}, {"throughput_per_s": 90.0}),
     ]
 
-    assert (
-        "Commit budget (`tasks/s x commits/task / workers`, against one connection's "
-        "durable ceiling):\n"
+    assert render(capsys, tmp_path, "worker_knobs", entries) == (
+        HEADER + "\n"
+        "## Worker knobs\n"
         "\n"
-        "- `concurrency_1`: 532 commits/s per worker connection (150.0 x 3.55 / 1), "
-        "24%-33% of the durable ceiling across both probes — client-bound\n"
-        "- `concurrency_16`: 1945 commits/s per worker connection (548.0 x 3.55 / 1), "
-        "86%-122% of the durable ceiling across both probes — connection-bound\n"
-        "- `concurrency_8`: 1349 commits/s per worker connection (380.0 x 3.55 / 1), "
-        "60%-84% of the durable ceiling across both probes — unresolved: the "
-        "ceiling's spread straddles the line\n"
-        "- `split_4`: 1065 commits/s per worker connection (1200.0 x 3.55 / 4), "
-        "47%-67% of the durable ceiling across both probes — client-bound\n"
-        "- `concurrency_32`: commits per task not recorded, so nothing says what "
-        "bound it\n"
-    ) in render(capsys, tmp_path, "worker_knobs", entries)
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 150.0 "
+        "|  |  |  | 150-150 | 4.0% | 2.0% |  |\n"
+        "| concurrency_16 | saturation | 5000 | 1 | 1 | default | 0.25 | 548.0 "
+        "|  |  |  | 548-548 | 4.0% | 2.0% |  |\n"
+        "| concurrency_8 | saturation | 5000 | 1 | 1 | default | 0.25 | 380.0 "
+        "|  |  |  | 380-380 | 4.0% | 2.0% |  |\n"
+        "| split_4 | saturation | 5000 | 4 | 1 | default | 0.25 | 1200.0 |  |  "
+        "|  | 1200-1200 | 4.0% | 2.0% |  |\n"
+        "| concurrency_32 | saturation | 5000 | 1 | 1 | default | 0.25 | 0.0 | "
+        " |  |  | 0-0 | 4.0% | 2.0% |  |\n"
+        "| rate_25pct | rate |  | 1 | 1 | default | 0.25 | 90.0 | 0.0120 | "
+        "0.0300 | 0.0500 | 0.012-0.012 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `concurrency_1`: 532 commits/s per worker connection (150.0 x 3.55 "
+        "/ 1), 24%-33% of the durable ceiling across both probes — "
+        "client-bound\n"
+        "- `concurrency_16`: 1945 commits/s per worker connection (548.0 x "
+        "3.55 / 1), 86%-122% of the durable ceiling across both probes — "
+        "connection-bound\n"
+        "- `concurrency_8`: 1349 commits/s per worker connection (380.0 x 3.55 "
+        "/ 1), 60%-84% of the durable ceiling across both probes — unresolved: "
+        "the ceiling's spread straddles the line\n"
+        "- `split_4`: 1065 commits/s per worker connection (1200.0 x 3.55 / "
+        "4), 47%-67% of the durable ceiling across both probes — client-bound\n"
+        "- `concurrency_32`: commits per task not recorded, so nothing says "
+        "what bound it\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
+        "- `concurrency_16`: 3.65x\n"
+        "- `concurrency_8`: 2.53x\n"
+        "- `split_4`: 8.00x\n"
+        "- `concurrency_32`: 0.00x\n"
+        "- `rate_25pct`: 0.60x\n"
+    )
 
 
 def test_softens_the_bound_verdict_when_the_calibration_disagrees_with_itself(
@@ -1623,10 +2282,7 @@ def test_softens_the_bound_verdict_when_the_calibration_disagrees_with_itself(
         )
     ]
 
-    assert (
-        "- `concurrency_4`: 1200 commits/s per worker connection (400.0 x 3.00 / 1), "
-        "59%-62% of the durable ceiling across the opening probe alone — client-bound\n"
-    ) in render(
+    assert render(
         capsys,
         tmp_path,
         "worker_knobs",
@@ -1639,12 +2295,63 @@ def test_softens_the_bound_verdict_when_the_calibration_disagrees_with_itself(
             "range_high": 2050.0,
         },
         commit_ceiling_durable_after=None,
+    ) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 2000 (cv 1%, "
+        "1950-2050), after the run not measured, non-durable 367723 (cv 5%, "
+        "324000-380000), 184x without fsync\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_4 | saturation | 5000 | 1 | 1 | default | 0.25 | 400.0 "
+        "|  |  |  | 400-400 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `concurrency_4`: 1200 commits/s per worker connection (400.0 x 3.00 "
+        "/ 1), 59%-62% of the durable ceiling across the opening probe alone — "
+        "client-bound\n"
+        "\n"
+        "Throughput relative to `concurrency_4`:\n"
+        "\n"
+        "- `concurrency_4`: 1.00x\n"
     )
-    assert (
-        "- `concurrency_4`: 1200 commits/s per worker connection (400.0 x 3.00 / 1), "
-        "46%-80% of the durable ceiling across the opening probe alone — unresolved: "
-        "the ceiling's spread straddles the line\n"
-    ) in render(
+    assert render(
         capsys,
         tmp_path,
         "worker_knobs",
@@ -1657,6 +2364,61 @@ def test_softens_the_bound_verdict_when_the_calibration_disagrees_with_itself(
             "range_high": 2600.0,
         },
         commit_ceiling_durable_after=None,
+    ) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 2000 (cv 14%, "
+        "1500-2600), after the run not measured, non-durable 367723 (cv 5%, "
+        "324000-380000), 184x without fsync\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_4 | saturation | 5000 | 1 | 1 | default | 0.25 | 400.0 "
+        "|  |  |  | 400-400 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `concurrency_4`: 1200 commits/s per worker connection (400.0 x 3.00 "
+        "/ 1), 46%-80% of the durable ceiling across the opening probe alone — "
+        "unresolved: the ceiling's spread straddles the line\n"
+        "\n"
+        "Throughput relative to `concurrency_4`:\n"
+        "\n"
+        "- `concurrency_4`: 1.00x\n"
     )
 
 
@@ -1695,11 +2457,62 @@ def test_bands_the_bound_verdict_across_both_durable_probes(
         },
     }
 
-    assert (
-        "- `concurrency_8`: 500 commits/s per worker connection (250.0 x 2.00 / 1), "
-        "23%-108% of the durable ceiling across both probes — unresolved: the "
-        "ceiling's spread straddles the line\n"
-    ) in render(capsys, tmp_path, "worker_knobs", entries, **drifted)
+    assert render(capsys, tmp_path, "worker_knobs", entries, **drifted) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 615 (cv 14%, "
+        "465-673), after the run 2100 (cv 2%, 2030-2139), non-durable 367723 "
+        "(cv 5%, 324000-380000), 598x without fsync\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_8 | saturation | 5000 | 1 | 1 | default | 0.25 | 250.0 "
+        "|  |  |  | 250-250 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `concurrency_8`: 500 commits/s per worker connection (250.0 x 2.00 "
+        "/ 1), 23%-108% of the durable ceiling across both probes — "
+        "unresolved: the ceiling's spread straddles the line\n"
+        "\n"
+        "Throughput relative to `concurrency_8`:\n"
+        "\n"
+        "- `concurrency_8`: 1.00x\n"
+    )
 
 
 def test_bands_against_the_opening_probe_when_the_run_recorded_no_closing_one(
@@ -1719,11 +2532,7 @@ def test_bands_against_the_opening_probe_when_the_run_recorded_no_closing_one(
         )
     ]
 
-    assert (
-        "- `concurrency_8`: 500 commits/s per worker connection (250.0 x 2.00 / 1), "
-        "74%-108% of the durable ceiling across the opening probe alone — "
-        "connection-bound\n"
-    ) in render(
+    assert render(
         capsys,
         tmp_path,
         "worker_knobs",
@@ -1736,6 +2545,61 @@ def test_bands_against_the_opening_probe_when_the_run_recorded_no_closing_one(
             "range_high": 673.0,
         },
         commit_ceiling_durable_after=None,
+    ) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 615 (cv 14%, "
+        "465-673), after the run not measured, non-durable 367723 (cv 5%, "
+        "324000-380000), 598x without fsync\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_8 | saturation | 5000 | 1 | 1 | default | 0.25 | 250.0 "
+        "|  |  |  | 250-250 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `concurrency_8`: 500 commits/s per worker connection (250.0 x 2.00 "
+        "/ 1), 74%-108% of the durable ceiling across the opening probe alone "
+        "— connection-bound\n"
+        "\n"
+        "Throughput relative to `concurrency_8`:\n"
+        "\n"
+        "- `concurrency_8`: 1.00x\n"
     )
 
 
@@ -1761,22 +2625,82 @@ def test_says_where_each_measurement_spent_its_time_per_task(
         build_measurement("rate_25pct", {"mode": "rate"}, {}),
     ]
 
-    assert (
-        "Per-task cost (median rep, ms/task; server time is summed over every backend "
-        "the phase used, so above one worker it counts concurrent work against one "
-        "wall clock):\n"
+    assert render(capsys, tmp_path, "worker_knobs", entries) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
+        "1600-2262), after the run 1904 (cv 11%, 1700-2100), non-durable "
+        "367723 (cv 5%, 324000-380000), 182x without fsync\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        "| measurement | mode | backlog | workers | concurrency | batch | poll "
+        "| tasks/s | e2e p50 s | e2e p90 s | e2e p99 s | rep range | spread | "
+        "cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | "
+        "--- | --- | --- | --- |\n"
+        "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| concurrency_2 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "| rate_25pct | rate |  | 1 | 1 | default | 0.25 | 100.0 | 0.0120 | "
+        "0.0300 | 0.0500 | 0.012-0.012 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Per-task cost (median rep, ms/task; server time is summed over every "
+        "backend the phase used, so above one worker it counts concurrent work "
+        "against one wall clock):\n"
         "\n"
         "- `concurrency_1`: 7.89 wall = 2.10 server + 5.79 client\n"
-        "  - 3.00 calls x 0.910 ms nested: `update absurd.t_bench set state = $1, "
-        "updated_at = now() where task_id = $2 and state = $3 and attempt = $4 re…`\n"
+        "  - 3.00 calls x 0.910 ms nested: `update absurd.t_bench set state = "
+        "$1, updated_at = now() where task_id = $2 and state = $3 and attempt "
+        "= $4 re…`\n"
         "  - 1.00 calls x 0.620 ms: `select * from absurd.claim_task($1, $2)`\n"
-        "  - 1.00 calls x 0.410 ms: `insert into absurd.r_bench (task_id, attempt) "
-        "values ($1, $2)`\n"
+        "  - 1.00 calls x 0.410 ms: `insert into absurd.r_bench (task_id, "
+        "attempt) values ($1, $2)`\n"
         "  - 1.00 calls x 0.300 ms: `commit`\n"
         "  - 0.02 calls x 0.110 ms: `select count(*) from absurd.t_bench where "
         "state <> $1`\n"
-        "- `concurrency_2`: no statement stats recorded, so nothing itemises it\n"
-    ) in render(capsys, tmp_path, "worker_knobs", entries)
+        "- `concurrency_2`: no statement stats recorded, so nothing itemises "
+        "it\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
+        "- `concurrency_2`: 1.00x\n"
+        "- `rate_25pct`: 1.00x\n"
+    )
 
 
 def test_says_the_commit_ceiling_is_missing_rather_than_omitting_it(
@@ -1795,18 +2719,63 @@ def test_says_the_commit_ceiling_is_missing_rather_than_omitting_it(
             {"throughput_per_s": 150.0, "commits_per_task": 3.55},
         )
     ]
-    rendered = render(
+    assert render(
         capsys, tmp_path, "worker_knobs", entries, **dict.fromkeys(COMMIT_CEILING)
+    ) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): not measured, so "
+        "nothing below says whether a throughput is this connection's number "
+        "or Absurd's\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 150.0 "
+        "|  |  |  | 150-150 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Commit budget (`tasks/s x commits/task / workers`, against one "
+        "connection's durable ceiling):\n"
+        "\n"
+        "- `concurrency_1`: 532 commits/s per worker connection (150.0 x 3.55 "
+        "/ 1), against no ceiling — nothing here says what bound it\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
     )
-
-    assert (
-        "- commit ceiling (commits/s, one connection): not measured, so nothing below "
-        "says whether a throughput is this connection's number or Absurd's\n"
-    ) in rendered
-    assert (
-        "- `concurrency_1`: 532 commits/s per worker connection (150.0 x 3.55 / 1), "
-        "against no ceiling — nothing here says what bound it\n"
-    ) in rendered
 
 
 def test_tells_a_refused_probe_apart_from_one_the_run_never_took(
@@ -1823,12 +2792,7 @@ def test_tells_a_refused_probe_apart_from_one_the_run_never_took(
     """
     entries = [build_measurement("concurrency_1", {}, {})]
 
-    assert (
-        "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
-        "1600-2262), after the run not measured: the run ended before this probe was "
-        "taken, non-durable not measured: the server refused the probe: relation "
-        '"benchmark_commit_ceiling_probe" already exists, ratio not measured\n'
-    ) in render(
+    assert render(
         capsys,
         tmp_path,
         "worker_knobs",
@@ -1844,6 +2808,56 @@ def test_tells_a_refused_probe_apart_from_one_the_run_never_took(
                 '"benchmark_commit_ceiling_probe" already exists'
             ),
         },
+    ) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
+        "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
+        "1600-2262), after the run not measured: the run ended before this "
+        "probe was taken, non-durable not measured: the server refused the "
+        'probe: relation "benchmark_commit_ceiling_probe" already exists, '
+        "ratio not measured\n"
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
     )
 
 
@@ -1858,20 +2872,62 @@ def test_says_which_halves_of_the_commit_ceiling_were_measured(
     """
     entries = [build_measurement("concurrency_1", {}, {})]
 
-    rendered = render(
+    assert render(
         capsys,
         tmp_path,
         "worker_knobs",
         entries,
         commit_ceiling_durable_after=None,
         commit_ceiling_nondurable=None,
-    )
-
-    assert (
+    ) == (
+        "# django-absurd benchmark results\n"
+        "\n"
+        "- git sha: `deadbeef`\n"
+        "- captured at: 2026-08-27T12:00:00+00:00\n"
+        "- options: --durable-seconds 2, --duration stage default, "
+        "--io-seconds 0.05, --max-workers 8, --reps 3, --tasks stage default\n"
+        "- host cpu count: 8, load average (1m): 0.50\n"
+        "- server: shared_buffers 128MB, max_connections 100, requested "
+        "container limits: cpus unknown, memory unknown\n"
         "- commit ceiling (commits/s, one connection): durable 2016 (cv 28%, "
         "1600-2262), after the run not measured, non-durable not measured, "
         "ratio not measured\n"
-    ) in rendered
+        "- python 3.14.3, Django 6.1, absurd-sdk 0.5.0\n"
+        "- postgres: PostgreSQL 18.0 on x86_64-pc-linux-gnu, cluster unnamed\n"
+        "\n"
+        "Marks: `!` invalid — a rep measured something other than what was "
+        "asked (a redelivery, a task that never completed, a window too short "
+        "to divide by, an under-offered rate, a paced offer whose backlog was "
+        "still growing when it stopped). `~` unstable — the reps measured the "
+        "right thing and disagreed, beyond the measurement's CV limit. `?` — "
+        "fewer than two valid reps, so dispersion was never measured. A marked "
+        "measurement stays in every table and in every number derived below "
+        "one.\n"
+        "\n"
+        "`backlog` is the `--tasks` depth a saturation rep preloaded and then "
+        "drained, blank in rate mode, which preloads nothing. Throughput RISES "
+        "as a backlog drains, so a saturation rate averages a curve whose "
+        "starting depth is in this column: two rows with different backlogs "
+        "are two different experiments, and anything derived across them "
+        "carries a depth penalty as well as whatever it meant to measure.\n"
+        "\n"
+        "`rep range`, `spread` and `cv` are over the metric the reps were "
+        "ranked on: tasks/s in saturation mode, end-to-end p50 s in rate mode, "
+        "enqueues/s in producer mode. `spread` is `(max - min) / median`, "
+        "shown because the endpoints are what a reader wants; `cv` is "
+        "stdev/mean and is what `~` is thresholded on, because a range grows "
+        "with `--reps` on unchanged data and a CV does not.\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
+    )
 
 
 def test_names_the_measurement_a_calibrated_stage_was_configured_from(
@@ -1894,12 +2950,23 @@ def test_names_the_measurement_a_calibrated_stage_was_configured_from(
         "unstable": True,
     }
 
-    assert (
+    assert render(
+        capsys, tmp_path, "process_scaling", entries, calibration=calibration
+    ) == (
+        HEADER + "\n"
         "## Process scaling\n"
         "\n"
-        "Calibrated from `worker_knobs` `concurrency_8`: 397.2 tasks/s, cv 31.0%, "
-        "unstable.\n"
-    ) in render(capsys, tmp_path, "process_scaling", entries, calibration=calibration)
+        "Calibrated from `worker_knobs` `concurrency_8`: 397.2 tasks/s, cv "
+        "31.0%, unstable.\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| workers_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 |  | "
+        " |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Scaling efficiency `T(N) / (N x T(1))`:\n"
+        "\n"
+        "- 1 worker(s): 1.00, backlog 5000\n"
+    )
 
 
 def test_names_a_working_point_that_was_never_in_doubt(
@@ -1916,10 +2983,23 @@ def test_names_a_working_point_that_was_never_in_doubt(
         "unstable": False,
     }
 
-    assert (
+    assert render(
+        capsys, tmp_path, "checkpoint_cost", entries, calibration=calibration
+    ) == (
+        HEADER + "\n"
+        "## Checkpoint cost\n"
+        "\n"
         "Calibrated from `worker_knobs` `batch_2`: 158.0 tasks/s, cv 3.7%, "
         "valid and stable.\n"
-    ) in render(capsys, tmp_path, "checkpoint_cost", entries, calibration=calibration)
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| flat | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 |  |  |  "
+        "| 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `flat`:\n"
+        "\n"
+        "- `flat`: 1.00x\n"
+    )
 
 
 def test_names_a_working_point_nothing_could_be_said_about(
@@ -1941,10 +3021,23 @@ def test_names_a_working_point_nothing_could_be_said_about(
         "unstable": False,
     }
 
-    assert (
+    assert render(
+        capsys, tmp_path, "checkpoint_cost", entries, calibration=calibration
+    ) == (
+        HEADER + "\n"
+        "## Checkpoint cost\n"
+        "\n"
         "Calibrated from `worker_knobs` `concurrency_1`: 12.5 tasks/s, cv n/a, "
         "invalid, dispersion unmeasured.\n"
-    ) in render(capsys, tmp_path, "checkpoint_cost", entries, calibration=calibration)
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| flat | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 |  |  |  "
+        "| 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `flat`:\n"
+        "\n"
+        "- `flat`: 1.00x\n"
+    )
 
 
 def test_renders_the_ramp_that_measured_a_rate_stage_its_offer_rate(
@@ -1959,31 +3052,41 @@ def test_renders_the_ramp_that_measured_a_rate_stage_its_offer_rate(
     """
     entries = [build_measurement("rate_25pct", {"mode": "rate"}, {})]
 
-    rendered = render(
+    assert render(
         capsys,
         tmp_path,
         "latency_under_load",
         entries,
         sustainable_rate=build_rate_ramp(),
-    )
-
-    assert (
-        "Offer rate: 1400.0/s, the highest offer this ramp got through cleanly — the "
-        "LOWER of the fleet's knee and the producer's own ceiling, and the ramp does "
-        "not say which of the two it found. It refused 2100.0/s with the producer "
-        "still delivering its target, so that refusal is the FLEET's and the knee is "
-        "between the two; nothing here refines it. The rows above offer fractions of "
-        "it. The drain rate this stage calibrated from was 4200.0/s, which is what "
-        "the fleet completes with a backlog already waiting rather than what it can "
-        "absorb as it arrives.\n"
+    ) == (
+        HEADER + "\n"
+        "## Latency under load\n"
         "\n"
-        "| offered/s | offer s | achieved/s | producer kept up | absorbed "
-        "| e2e p50 s | backlog at midpoint | backlog at end |\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| rate_25pct | rate |  | 1 | 1 | default | 0.25 | 100.0 | 0.0120 | "
+        "0.0300 | 0.0500 | 0.012-0.012 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Offer rate: 1400.0/s, the highest offer this ramp got through cleanly "
+        "— the LOWER of the fleet's knee and the producer's own ceiling, and "
+        "the ramp does not say which of the two it found. It refused 2100.0/s "
+        "with the producer still delivering its target, so that refusal is the "
+        "FLEET's and the knee is between the two; nothing here refines it. The "
+        "rows above offer fractions of it. The drain rate this stage "
+        "calibrated from was 4200.0/s, which is what the fleet completes with "
+        "a backlog already waiting rather than what it can absorb as it "
+        "arrives.\n"
+        "\n"
+        "| offered/s | offer s | achieved/s | producer kept up | absorbed | "
+        "e2e p50 s | backlog at midpoint | backlog at end |\n"
         "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
         "| 933.3 | 20 | 933.2 | yes | yes | 0.0140 | 30 | 26 |\n"
         "| 1400.0 | 20 | 1399.8 | yes | yes | 0.0180 | 42 | 39 |\n"
         "| 2100.0 | 20 | 2099.6 | yes | no | 8.4000 | 24000 | 51000 |\n"
-    ) in rendered
+        "\n"
+        "End-to-end p50 relative to `rate_25pct`:\n"
+        "\n"
+        "- `rate_25pct`: 1.00x\n"
+    )
 
 
 def test_says_a_ramp_stopped_by_the_producer_bounds_the_enqueue_side(
@@ -1998,21 +3101,42 @@ def test_says_a_ramp_stopped_by_the_producer_bounds_the_enqueue_side(
     """
     entries = [build_measurement("rate_25pct", {"mode": "rate"}, {})]
 
-    rendered = render(
+    assert render(
         capsys,
         tmp_path,
         "latency_under_load",
         entries,
         sustainable_rate=build_producer_bound_ramp(),
+    ) == (
+        HEADER + "\n"
+        "## Latency under load\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| rate_25pct | rate |  | 1 | 1 | default | 0.25 | 100.0 | 0.0120 | "
+        "0.0300 | 0.0500 | 0.012-0.012 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Offer rate: 1400.0/s, the highest offer this ramp got through cleanly "
+        "— the LOWER of the fleet's knee and the producer's own ceiling, and "
+        "the ramp does not say which of the two it found. It refused 2100.0/s, "
+        "but the producer itself only achieved 1890.0/s there, so that refusal "
+        "bounds the ENQUEUE side and not the fleet — which completed 1804.0/s "
+        "inside the same probe. The fleet's own knee is somewhere above that, "
+        "unmeasured. The rows above offer fractions of it. The drain rate this "
+        "stage calibrated from was 4200.0/s, which is what the fleet completes "
+        "with a backlog already waiting rather than what it can absorb as it "
+        "arrives.\n"
+        "\n"
+        "| offered/s | offer s | achieved/s | producer kept up | absorbed | "
+        "e2e p50 s | backlog at midpoint | backlog at end |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| 933.3 | 20 | 933.2 | yes | yes | 0.0140 | 30 | 26 |\n"
+        "| 1400.0 | 20 | 1399.8 | yes | yes | 0.0180 | 42 | 39 |\n"
+        "| 2100.0 | 20 | 1890.0 | no | no | 8.4000 | 24000 | 51000 |\n"
+        "\n"
+        "End-to-end p50 relative to `rate_25pct`:\n"
+        "\n"
+        "- `rate_25pct`: 1.00x\n"
     )
-
-    assert (
-        "It refused 2100.0/s, but the producer itself only achieved 1890.0/s there, "
-        "so that refusal bounds the ENQUEUE side and not the fleet — which completed "
-        "1804.0/s inside the same probe. The fleet's own knee is somewhere above "
-        "that, unmeasured."
-    ) in rendered
-    assert "| 2100.0 | 20 | 1890.0 | no | no | 8.4000 | 24000 | 51000 |\n" in rendered
 
 
 def test_says_a_ramp_that_ran_out_of_ceiling_never_found_the_knee(
@@ -2026,21 +3150,39 @@ def test_says_a_ramp_that_ran_out_of_ceiling_never_found_the_knee(
     entries = [build_measurement("rate_25pct", {"mode": "rate"}, {})]
     absorbed = [probe for probe in build_rate_ramp()["probes"] if probe["sustained"]]
 
-    rendered = render(
+    assert render(
         capsys,
         tmp_path,
         "latency_under_load",
         entries,
         sustainable_rate=build_rate_ramp(probes=absorbed, bracket_high_per_s=None),
+    ) == (
+        HEADER + "\n"
+        "## Latency under load\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| rate_25pct | rate |  | 1 | 1 | default | 0.25 | 100.0 | 0.0120 | "
+        "0.0300 | 0.0500 | 0.012-0.012 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Offer rate: 1400.0/s, the highest offer this ramp got through cleanly "
+        "— the LOWER of the fleet's knee and the producer's own ceiling, and "
+        "the ramp does not say which of the two it found. The ramp ran out of "
+        "climb below the drain rate without finding an offer it could not, so "
+        "the knee is at or above the top of the ramp. The rows above offer "
+        "fractions of it. The drain rate this stage calibrated from was "
+        "4200.0/s, which is what the fleet completes with a backlog already "
+        "waiting rather than what it can absorb as it arrives.\n"
+        "\n"
+        "| offered/s | offer s | achieved/s | producer kept up | absorbed | "
+        "e2e p50 s | backlog at midpoint | backlog at end |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| 933.3 | 20 | 933.2 | yes | yes | 0.0140 | 30 | 26 |\n"
+        "| 1400.0 | 20 | 1399.8 | yes | yes | 0.0180 | 42 | 39 |\n"
+        "\n"
+        "End-to-end p50 relative to `rate_25pct`:\n"
+        "\n"
+        "- `rate_25pct`: 1.00x\n"
     )
-
-    assert (
-        "Offer rate: 1400.0/s, the highest offer this ramp got through cleanly — the "
-        "LOWER of the fleet's knee and the producer's own ceiling, and the ramp does "
-        "not say which of the two it found. The ramp ran out of climb below the drain "
-        "rate without finding an offer it could not, so the knee is at or above the "
-        "top of the ramp."
-    ) in rendered
 
 
 def test_says_a_ramp_whose_every_offer_diverged_measured_at_an_unproven_rate(
@@ -2055,7 +3197,7 @@ def test_says_a_ramp_whose_every_offer_diverged_measured_at_an_unproven_rate(
     entries = [build_measurement("rate_25pct", {"mode": "rate"}, {})]
     refused = [probe for probe in build_rate_ramp()["probes"] if not probe["sustained"]]
 
-    rendered = render(
+    assert render(
         capsys,
         tmp_path,
         "latency_under_load",
@@ -2063,15 +3205,30 @@ def test_says_a_ramp_whose_every_offer_diverged_measured_at_an_unproven_rate(
         sustainable_rate=build_rate_ramp(
             probes=refused, rate_per_s=2100.0, sustained=False
         ),
+    ) == (
+        HEADER + "\n"
+        "## Latency under load\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| rate_25pct | rate |  | 1 | 1 | default | 0.25 | 100.0 | 0.0120 | "
+        "0.0300 | 0.0500 | 0.012-0.012 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Offer rate: 2100.0/s — the LOWEST rate the ramp probed, and one it "
+        "did not absorb, so every rung above is a fraction of an unproven rate "
+        "and the marks on them are the finding. The drain rate this stage "
+        "calibrated from was 4200.0/s, which is what the fleet completes with "
+        "a backlog already waiting rather than what it can absorb as it "
+        "arrives.\n"
+        "\n"
+        "| offered/s | offer s | achieved/s | producer kept up | absorbed | "
+        "e2e p50 s | backlog at midpoint | backlog at end |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| 2100.0 | 20 | 2099.6 | yes | no | 8.4000 | 24000 | 51000 |\n"
+        "\n"
+        "End-to-end p50 relative to `rate_25pct`:\n"
+        "\n"
+        "- `rate_25pct`: 1.00x\n"
     )
-
-    assert (
-        "Offer rate: 2100.0/s — the LOWEST rate the ramp probed, and one it did not "
-        "absorb, so every rung above is a fraction of an unproven rate and the marks "
-        "on them are the finding. The drain rate this stage calibrated from was "
-        "4200.0/s, which is what the fleet completes with a backlog already waiting "
-        "rather than what it can absorb as it arrives.\n"
-    ) in rendered
 
 
 def test_renders_split_over_pooled_throughput_for_pooled_vs_split(
@@ -2083,23 +3240,29 @@ def test_renders_split_over_pooled_throughput_for_pooled_vs_split(
     order the arms ran in prints under it, because an arm that always went first would
     have drained the emptier tables every rep and no column in the table says so.
     """
-    rendered = render(
+    assert render(
         capsys,
         tmp_path,
         "pooled_vs_split",
         build_pooled_vs_split_entries(),
         run_order=["pooled_4", "split_4", "split_4", "pooled_4"],
-    )
-
-    assert (
+    ) == (
+        HEADER + "\n"
+        "## Pooled vs split\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| pooled_4 | saturation | 5000 | 1 | 4 | default | 0.25 | 400.0 |  |  "
+        "|  | 360-440 | 4.0% | 2.0% |  |\n"
+        "| split_4 | saturation | 5000 | 4 | 1 | default | 0.25 | 600.0 |  |  "
+        "|  | 540-660 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Arms ran in this order, reversed each rep so neither always went "
+        "first: pooled_4, split_4, split_4, pooled_4.\n"
+        "\n"
         "Split / pooled throughput at the same total concurrency:\n"
         "\n"
         "- total 4, nano-task bodies: 1.50x (reps 1.23-1.83x)\n"
-    ) in rendered
-    assert (
-        "Arms ran in this order, reversed each rep so neither always went first: "
-        "pooled_4, split_4, split_4, pooled_4.\n"
-    ) in rendered
+    )
 
 
 def test_ranks_the_two_shapes_once_per_workload_they_were_measured_on(
@@ -2112,7 +3275,7 @@ def test_ranks_the_two_shapes_once_per_workload_they_were_measured_on(
     Pairing on the total alone let whichever arm was recorded last silently replace the
     other and print one ratio under a heading that covers two experiments.
     """
-    rendered = render(
+    assert render(
         capsys,
         tmp_path,
         "pooled_vs_split",
@@ -2137,14 +3300,25 @@ def test_ranks_the_two_shapes_once_per_workload_they_were_measured_on(
                 {"throughput_per_s": 2.2},
             ),
         ],
-    )
-
-    assert (
+    ) == (
+        HEADER + "\n"
+        "## Pooled vs split\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| pooled_4 | saturation | 5000 | 1 | 4 | default | 0.25 | 400.0 |  |  "
+        "|  | 360-440 | 4.0% | 2.0% |  |\n"
+        "| split_4 | saturation | 5000 | 4 | 1 | default | 0.25 | 600.0 |  |  "
+        "|  | 540-660 | 4.0% | 2.0% |  |\n"
+        "| pooled_durable_4 | saturation | 5000 | 1 | 4 | default | 0.25 | 2.0 "
+        "|  |  |  | 2-2 | 4.0% | 2.0% |  |\n"
+        "| split_durable_4 | saturation | 5000 | 4 | 1 | default | 0.25 | 2.2 "
+        "|  |  |  | 2.2-2.2 | 4.0% | 2.0% |  |\n"
+        "\n"
         "Split / pooled throughput at the same total concurrency:\n"
         "\n"
         "- total 4, durable bodies: 1.10x\n"
         "- total 4, nano-task bodies: 1.50x (reps 1.23-1.83x)\n"
-    ) in rendered
+    )
 
 
 def test_says_the_two_shapes_of_a_pair_opened_different_numbers_of_backends(
@@ -2175,30 +3349,44 @@ def test_says_the_two_shapes_of_a_pair_opened_different_numbers_of_backends(
         },
     ]
 
-    assert (
-        "Postgres backends each shape opened, idle and with a durable body in every "
-        "slot:\n"
+    assert render(
+        capsys,
+        tmp_path,
+        "pooled_vs_split",
+        build_pooled_vs_split_entries(),
+        shape_connections=shapes,
+    ) == (
+        HEADER + "\n"
+        "## Pooled vs split\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| pooled_4 | saturation | 5000 | 1 | 4 | default | 0.25 | 400.0 |  |  "
+        "|  | 360-440 | 4.0% | 2.0% |  |\n"
+        "| split_4 | saturation | 5000 | 4 | 1 | default | 0.25 | 600.0 |  |  "
+        "|  | 540-660 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Postgres backends each shape opened, idle and with a durable body in "
+        "every slot:\n"
         "\n"
         "| shape | processes | concurrency | idle | working |\n"
         "| --- | --- | --- | --- | --- |\n"
         "| 1x4 | 1 | 4 | 2 | 6 |\n"
         "| 4x1 | 4 | 1 | 8 | 12 |\n"
         "\n"
-        "At total 4 the two shapes opened different numbers of backends — a pooled "
-        "arm's slots share the connections of the one process holding them, a split "
-        "arm gets a set per process. Every ratio below is the claim path AND the "
-        "connection count, and nothing here separates the two.\n"
+        "At total 4 the two shapes opened different numbers of backends — a "
+        "pooled arm's slots share the connections of the one process holding "
+        "them, a split arm gets a set per process. Every ratio below is the "
+        "claim path AND the connection count, and nothing here separates the "
+        "two.\n"
         "\n"
-        "A durable body raised that count (1x4 2 -> 6, 4x1 8 -> 12): one more backend "
-        "per busy slot, so a worker process holds its concurrency plus two while every "
-        "slot is working. Size a server's `max_connections` off the working column, "
-        "never the idle one.\n"
-    ) in render(
-        capsys,
-        tmp_path,
-        "pooled_vs_split",
-        build_pooled_vs_split_entries(),
-        shape_connections=shapes,
+        "A durable body raised that count (1x4 2 -> 6, 4x1 8 -> 12): one more "
+        "backend per busy slot, so a worker process holds its concurrency plus "
+        "two while every slot is working. Size a server's `max_connections` "
+        "off the working column, never the idle one.\n"
+        "\n"
+        "Split / pooled throughput at the same total concurrency:\n"
+        "\n"
+        "- total 4, nano-task bodies: 1.50x (reps 1.23-1.83x)\n"
     )
 
 
@@ -2229,19 +3417,41 @@ def test_says_a_pair_whose_shapes_opened_the_same_backends_is_clean(
         },
     ]
 
-    assert (
-        "Both shapes of every pair opened the same number of backends, so a ratio "
-        "below is the claim path and nothing else.\n"
-        "\n"
-        "A durable body raised that count (1x4 8 -> 8, 4x1 8 -> 12): a different "
-        "number per busy slot on each shape, so read the column and not a rule. Size a "
-        "server's `max_connections` off the working column, never the idle one.\n"
-    ) in render(
+    assert render(
         capsys,
         tmp_path,
         "pooled_vs_split",
         build_pooled_vs_split_entries(),
         shape_connections=shapes,
+    ) == (
+        HEADER + "\n"
+        "## Pooled vs split\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| pooled_4 | saturation | 5000 | 1 | 4 | default | 0.25 | 400.0 |  |  "
+        "|  | 360-440 | 4.0% | 2.0% |  |\n"
+        "| split_4 | saturation | 5000 | 4 | 1 | default | 0.25 | 600.0 |  |  "
+        "|  | 540-660 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Postgres backends each shape opened, idle and with a durable body in "
+        "every slot:\n"
+        "\n"
+        "| shape | processes | concurrency | idle | working |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        "| 1x4 | 1 | 4 | 8 | 8 |\n"
+        "| 4x1 | 4 | 1 | 8 | 12 |\n"
+        "\n"
+        "Both shapes of every pair opened the same number of backends, so a "
+        "ratio below is the claim path and nothing else.\n"
+        "\n"
+        "A durable body raised that count (1x4 8 -> 8, 4x1 8 -> 12): a "
+        "different number per busy slot on each shape, so read the column and "
+        "not a rule. Size a server's `max_connections` off the working column, "
+        "never the idle one.\n"
+        "\n"
+        "Split / pooled throughput at the same total concurrency:\n"
+        "\n"
+        "- total 4, nano-task bodies: 1.50x (reps 1.23-1.83x)\n"
     )
 
 
@@ -2254,17 +3464,30 @@ def test_names_the_pooled_vs_split_pairs_the_worker_bound_refused(
     unequal comparison presented as an equal one, so neither arm runs — and a table
     two rows short with nothing said about it reads like a run that crashed.
     """
-    assert (
-        "Pairs not run:\n"
-        "\n"
-        "- total 8: `--max-workers 4` cannot spawn the 8 processes its split arm "
-        "needs, so neither arm of the pair was measured\n"
-    ) in render(
+    assert render(
         capsys,
         tmp_path,
         "pooled_vs_split",
         build_pooled_vs_split_entries(),
         skipped_pairs=[{"total": 8, "max_workers": 4}],
+    ) == (
+        HEADER + "\n"
+        "## Pooled vs split\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| pooled_4 | saturation | 5000 | 1 | 4 | default | 0.25 | 400.0 |  |  "
+        "|  | 360-440 | 4.0% | 2.0% |  |\n"
+        "| split_4 | saturation | 5000 | 4 | 1 | default | 0.25 | 600.0 |  |  "
+        "|  | 540-660 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Pairs not run:\n"
+        "\n"
+        "- total 8: `--max-workers 4` cannot spawn the 8 processes its split "
+        "arm needs, so neither arm of the pair was measured\n"
+        "\n"
+        "Split / pooled throughput at the same total concurrency:\n"
+        "\n"
+        "- total 4, nano-task bodies: 1.50x (reps 1.23-1.83x)\n"
     )
 
 
@@ -2281,8 +3504,17 @@ def test_falls_back_to_ratios_when_a_pooled_vs_split_pair_lost_an_arm(
         )
     ]
 
-    assert ("Throughput relative to `pooled_4`:\n\n- `pooled_4`: 1.00x\n") in render(
-        capsys, tmp_path, "pooled_vs_split", entries
+    assert render(capsys, tmp_path, "pooled_vs_split", entries) == (
+        HEADER + "\n"
+        "## Pooled vs split\n"
+        "\n"
+        + MEASUREMENT_TABLE_HEAD
+        + "| pooled_4 | saturation | 5000 | 1 | 4 | default | 0.25 | 400.0 |  |  "
+        "|  | 400-400 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `pooled_4`:\n"
+        "\n"
+        "- `pooled_4`: 1.00x\n"
     )
 
 
@@ -2296,22 +3528,35 @@ def test_renders_a_stage_that_measured_nothing_beside_one_that_did(
     """
     write_stage(tmp_path, "worker_knobs", [build_measurement("concurrency_1", {}, {})])
 
-    rendered = render(
+    assert render(
         capsys,
         tmp_path,
         "pooled_vs_split",
         [],
         skipped_pairs=[{"total": 4, "max_workers": 1}],
-    )
-
-    assert (
+    ) == (
+        HEADER + "\n"
         "## Pooled vs split\n"
         "\n" + MEASUREMENT_TABLE_HEAD + "\n"
         "Pairs not run:\n"
         "\n"
-        "- total 4: `--max-workers 1` cannot spawn the 4 processes its split arm "
-        "needs, so neither arm of the pair was measured\n"
-    ) in rendered
+        "- total 4: `--max-workers 1` cannot spawn the 4 processes its split "
+        "arm needs, so neither arm of the pair was measured\n"
+        "\n"
+        "## Worker knobs\n"
+        "\n"
+        "| measurement | mode | backlog | workers | concurrency | batch | poll "
+        "| tasks/s | e2e p50 s | e2e p90 s | e2e p99 s | rep range | spread | "
+        "cv | notes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | "
+        "--- | --- | --- | --- |\n"
+        "| concurrency_1 | saturation | 5000 | 1 | 1 | default | 0.25 | 100.0 "
+        "|  |  |  | 100-100 | 4.0% | 2.0% |  |\n"
+        "\n"
+        "Throughput relative to `concurrency_1`:\n"
+        "\n"
+        "- `concurrency_1`: 1.00x\n"
+    )
 
 
 def test_says_so_when_every_stage_file_measured_nothing(
