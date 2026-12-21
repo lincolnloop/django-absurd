@@ -23,8 +23,7 @@ def test_wrong_shape_rejected(
     value: t.Any,
 ) -> None:
     result = validate(**{field: value})
-    assert result
-    assert message in result
+    assert result == [message]
 
 
 # headers is model/admin-only (not a SCHEDULE key), so the check subject can't express
@@ -33,11 +32,10 @@ def test_headers_wrong_shape_rejected_by_model(
     settings: Settings,
 ) -> None:
     result = validate_from_model(settings, headers=[1, 2])
-    assert result
-    assert "headers must be a JSON object (dict)." in result
+    assert result == ["headers must be a JSON object (dict)."]
 
 
 def test_headers_object_accepted_by_model(
     settings: Settings,
 ) -> None:
-    assert validate_from_model(settings, headers={"x": "y"}) is None
+    assert validate_from_model(settings, headers={"x": "y"}) == []

@@ -80,8 +80,7 @@ def test_invalid_expression_is_rejected_without_asking_the_database(
     # The plain `validate` subject does NOT opt pg_cron in on the test database, so
     # nothing here can reach the central catalog: every rejection is decided in Python.
     result = validate(cron=cron)
-    assert result
-    assert message in result
+    assert result == [message]
 
 
 # Expressions pg_cron REFUSES that we let through. The design permits this direction —
@@ -96,7 +95,7 @@ def test_expression_pg_cron_refuses_is_tolerated_until_sync(
     validate: ValidateSubject,
     cron: str,
 ) -> None:
-    assert validate(cron=cron) is None
+    assert validate(cron=cron) == []
 
 
 @pytest.mark.parametrize("cron", ACCEPTED)
@@ -104,4 +103,4 @@ def test_expression_pg_cron_accepts_is_not_rejected(
     validate: ValidateSubject,
     cron: str,
 ) -> None:
-    assert validate(cron=cron) is None
+    assert validate(cron=cron) == []

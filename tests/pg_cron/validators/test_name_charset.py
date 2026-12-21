@@ -17,8 +17,7 @@ def test_bad_name_rejected(
     name: str,
 ) -> None:
     result = validate_check_and_model(name=name)
-    assert result
-    assert NAME_MSG in result
+    assert result == [NAME_MSG]
 
 
 @pytest.mark.parametrize("name", GOOD)
@@ -27,4 +26,4 @@ def test_good_name_accepted(
     name: str,
 ) -> None:
     result = validate_check_and_model(name=name)
-    assert not result or NAME_MSG not in result
+    assert result == []
