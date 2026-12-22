@@ -16,4 +16,3 @@ __pycache__/
 build/
 coverage.xml
 dist/
-junit*.xml

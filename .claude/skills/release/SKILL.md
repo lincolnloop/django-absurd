@@ -1,10 +1,10 @@
 ---
 name: release
-description:
+description: >-
   Use when cutting a django-absurd release to PyPI — deciding the next version (with the
-  human), landing the CHANGELOG.md section, and creating the GitHub Release that triggers
-  publish.yml. Heavy human-in-the-loop: the human chooses the version and approves the
-  cut; the pypi environment reviewer is a second, built-in gate.
+  human), landing the CHANGELOG.md section, and creating the GitHub Release that
+  triggers publish.yml. Heavy human-in-the-loop: the human chooses the version and
+  approves the cut; the pypi environment reviewer is a second, built-in gate.
 ---
 
 # release
@@ -135,7 +135,7 @@ section headings in `CHANGELOG.md`.
    this last):
 
    ```bash
-   uv run pre-commit run --all-files
+   prek run --all-files
    git commit -am "chore: changelog for v1.0.0bN"
    git push -u origin changelog-v1.0.0bN && gh pr create --fill
    ```

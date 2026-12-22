@@ -4,4 +4,5 @@ rules:
   comments:
     min-spaces-from-content: 1
   line-length:
+    allow-non-breakable-inline-mappings: true
     max: 88

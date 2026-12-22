@@ -1,12 +1,13 @@
 [pytest]
 DJANGO_SETTINGS_MODULE = "tests.benchmarks.settings"
 addopts = [
+  "--allow-hosts=db,localhost,127.0.0.1",
   "--confcutdir=..",
   "--cov",
   "--cov-config=tests/benchmarks/coverage.toml",
   "--cov-append",
   "--cov-report=xml",
-  "--junitxml=junit-benchmarks.xml",
+  "--disable-socket",
   "--reuse-db",
   "--strict-markers",
 ]

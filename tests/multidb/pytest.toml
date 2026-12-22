@@ -7,7 +7,6 @@ addopts = [
   "--cov-append",
   "--cov-report=xml",
   "--disable-socket",
-  "--junitxml=junit-multidb.xml",
   "--reuse-db",
   "--strict-markers",
 ]

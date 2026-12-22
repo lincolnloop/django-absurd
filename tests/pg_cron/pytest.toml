@@ -7,7 +7,6 @@ addopts = [
   "--cov-append",
   "--cov-report=xml",
   "--disable-socket",
-  "--junitxml=junit-pg_cron.xml",
   "--reuse-db",
   "--strict-markers",
 ]

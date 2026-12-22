@@ -2,7 +2,6 @@
 
 <!-- prettier-ignore-start -->
 [![CI](https://github.com/lincolnloop/django-absurd/actions/workflows/test.yml/badge.svg?branch=main&event=push)](https://github.com/lincolnloop/django-absurd/actions/workflows/test.yml?query=branch%3Amain+event%3Apush)
-[![Coverage](https://img.shields.io/codecov/c/github/lincolnloop/django-absurd.svg)](https://codecov.io/gh/lincolnloop/django-absurd)
 [![PyPI](https://img.shields.io/pypi/v/django-absurd.svg)](https://pypi.org/project/django-absurd/)
 [![Python versions](https://img.shields.io/pypi/pyversions/django-absurd.svg)](https://pypi.org/project/django-absurd/)
 [![Django versions](https://img.shields.io/pypi/frameworkversions/django/django-absurd.svg)](https://pypi.org/project/django-absurd/)
