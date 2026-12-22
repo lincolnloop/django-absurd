@@ -22,14 +22,14 @@ repos:
       - id: check-github-workflows
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.7
     hooks:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
 
   - repo: https://github.com/hadolint/hadolint
-    rev: v2.15.1
+    rev: v2.16.1
     hooks:
       - id: hadolint-docker
 
@@ -47,13 +47,13 @@ repos:
       - id: uv-sort
 
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: v3.10.2
+    rev: v3.10.3
     hooks:
       - id: prettier
         language: node
         exclude_types: [python]
         additional_dependencies:
-          - prettier@3.10.2
+          - prettier@3.10.3
           - prettier-plugin-jinja-template@2.2.0
 
   - repo: local
@@ -66,7 +66,7 @@ repos:
         pass_filenames: false
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 45.14.2
+    rev: 45.38.0
     hooks:
       - id: renovate-config-validator
         args: [--strict]
