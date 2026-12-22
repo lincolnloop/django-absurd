@@ -124,8 +124,8 @@ writing or editing any test file. Running the suites:
     Django. `tests/benchmarks` has an env of its own, `bench_harness`, so CI runs it as
     a parallel job; naming both envs is what covers everything, and the order matters
     for coverage, below. Reach for the bare `uvx --with tox-uv tox` (full Python×Django
-    matrix + min-max ty) only when a change could plausibly break on another version,
-    not while iterating.
+    matrix) only when a change could plausibly break on another version, not while
+    iterating.
   - `uv run pre-commit run --all-files` — owns ruff-check, ruff-format, **ty**, and
     prettier. Never invoke `ruff` or `ty` directly; pre-commit already runs them, and a
     hand-rolled invocation drifts from the hook's flags and exclusions.
@@ -149,8 +149,8 @@ writing or editing any test file. Running the suites:
   version). Both use `source_dirs`, never `source` or `--cov=<dir>`: those strip the
   directory from XML filenames, and Codecov then merges same-named files.
 - **Every tox test env runs the suites under `pytest-xdist`** (`-n auto` on each
-  `pytest` command line, ty envs excluded), so parallel safety is exercised on every
-  push instead of only when someone remembers to pass `-n`. Worker count is xdist's own
+  `pytest` command line), so parallel safety is exercised on every push instead of only
+  when someone remembers to pass `-n`. Worker count is xdist's own
   `PYTEST_XDIST_AUTO_NUM_WORKERS`, which applies to `auto` only: CI pins it to 2 in
   `test.yml`, and unset it takes every core. **Pin it in your environment too** —
   `tests/multidb` creates a pair of databases per worker, and an unpinned `auto` on a
@@ -177,10 +177,9 @@ writing or editing any test file. Running the suites:
 
 - **Type checking is optional for our users.** They may run mypy, pyright, ty, or
   nothing at all. Downstream projects are under no obligation to type-check.
-- **Our own gate is ty** (the pre-commit hook, plus the tox `-ty` envs at lowest and
-  highest resolution). Its Django support reads models through `django-stubs`, but
-  unlike the mypy plugin it does not type settings, lookup or constructor kwargs, or
-  `values()` rows — tests carry those.
+- **Our own gate is ty**, run by the pre-commit hook locally and in CI. Its Django
+  support reads models through `django-stubs`, but unlike the mypy plugin it does not
+  type settings, lookup or constructor kwargs, or `values()` rows — tests carry those.
 - **Suppress with `# ty: ignore[<rule>]`**, narrowest rule, on the offending line.
   `# type: ignore` does nothing (`respect-type-ignore-comments = false`), and
   `unused-ignore-comment` fails the run once the error stops occurring.
