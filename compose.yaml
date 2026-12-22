@@ -59,7 +59,7 @@ services:
     # which is what `benchmarks/README.md` tells the reader to do.
     profiles:
       - bench
-    image: postgres:18.4
+    image: postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
     # The resource knobs are env-overridable so the rig runs on a machine other than
     # the one the defaults were picked for; `benchmarks/CLAUDE.md` holds the sizing
     # evidence and says why the rest of this config is deliberately fixed.
