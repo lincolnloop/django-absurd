@@ -39,8 +39,12 @@ def test_sync_crons_command_malformed_schedule_raises_commanderror(
     """A SCHEDULE entry missing task/cron must surface as a clean CommandError,
     not a raw KeyError traceback."""
     settings.TASKS = utils.build_pg_cron_tasks({"broken": {}})
-    with pytest.raises(CommandError):
+    with pytest.raises(CommandError) as excinfo:
         call_command("absurd_sync_crons")
+    assert str(excinfo.value) == (
+        "SCHEDULE entry is missing required key 'task' — run `manage.py check` for "
+        "the E007 details."
+    )
 
 
 def test_sync_crons_command_no_backend_errors(
@@ -70,10 +74,20 @@ def test_sync_crons_command_creates_cron_jobs(
     call_command("absurd_sync_crons")
 
     live_db = utils.fetch_live_database()
-    jobs = [r[0] for r in utils.fetch_managed_jobs(live_db)]
-    assert catalog.build_jobname(live_db, Source.SETTINGS, "a") in jobs
-    assert catalog.build_jobname(live_db, Source.SETTINGS, "b") in jobs
-    assert len(jobs) == 2
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "b"),
+            "0 3 * * *",
+            "select public.django_absurd_run_scheduled('s', 'b')",
+            True,
+        ),
+    ]
 
     out = capsys.readouterr().out
     assert out.strip() == "Synced 2 cron(s); pruned 0 — backend 'default'."
@@ -102,7 +116,19 @@ def test_sync_crons_command_is_idempotent(
     call_command("absurd_sync_crons")
     call_command("absurd_sync_crons")
 
-    assert len(utils.fetch_managed_jobs(utils.fetch_live_database())) == 1
+    live_db = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        )
+    ]
+    assert capsys.readouterr().out == (
+        "Synced 1 cron(s); pruned 0 — backend 'default'.\n"
+        "Synced 0 cron(s); pruned 0 — backend 'default'.\n"
+    )
 
 
 def test_teardown_removes_owned_cron_jobs(
@@ -117,17 +143,29 @@ def test_teardown_removes_owned_cron_jobs(
     )
     be = get_absurd_backends()["default"]
     sync_crons(be)
-    assert len(utils.fetch_managed_jobs(utils.fetch_live_database())) == 2
+    live_db = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "a"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'a')",
+            True,
+        ),
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "b"),
+            "0 3 * * *",
+            "select public.django_absurd_run_scheduled('s', 'b')",
+            True,
+        ),
+    ]
 
     call_command("absurd_sync_crons", teardown=True, no_input=True)
 
-    assert utils.fetch_managed_jobs(utils.fetch_live_database()) == []
-    assert not ScheduledTask.objects.filter(source="s").exists()
-
-    out = capsys.readouterr().out
-    assert (
-        out.strip() == "Unscheduled all pg_cron jobs and removed 2 schedule row(s) "
-        "— backend 'default'."
+    assert utils.fetch_managed_jobs(live_db) == []
+    assert list(ScheduledTask.objects.values_list("source", "name")) == []
+    assert capsys.readouterr().out == (
+        "Unscheduled all pg_cron jobs and removed 2 schedule row(s) "
+        "— backend 'default'.\n"
     )
 
 
@@ -141,12 +179,9 @@ def test_teardown_command_deletes_admin_job_and_row_after_confirmation(
         task="tests.tasks.add",
         cron="0 2 * * *",
     )
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "killme")
-        )
-        is not None
-    )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "killme")
+    ) == (utils.fetch_live_database(), True)
 
     original_stdin = sys.stdin
     sys.stdin = io.StringIO("yes\n")  # confirm the destructive teardown
@@ -161,7 +196,7 @@ def test_teardown_command_deletes_admin_job_and_row_after_confirmation(
         )
         is None
     )
-    assert not ScheduledTask.objects.filter(source="a", name="killme").exists()
+    assert list(ScheduledTask.objects.values_list("source", "name")) == []
 
 
 def test_teardown_admin_schedule_does_not_resurrect_on_next_sync(
@@ -177,7 +212,7 @@ def test_teardown_admin_schedule_does_not_resurrect_on_next_sync(
         cron="0 2 * * *",
     )
     call_command("absurd_sync_crons", teardown=True, no_input=True)
-    assert not ScheduledTask.objects.filter(source="a", name="gone-for-good").exists()
+    assert list(ScheduledTask.objects.values_list("source", "name")) == []
 
     call_command("absurd_sync_crons")  # reconcile + admin re-emit
     assert (
@@ -212,10 +247,11 @@ def test_teardown_command_aborts_without_confirmation(
     finally:
         sys.stdin = original_stdin
 
-    assert "Aborted." in capsys.readouterr().out  # (stdout also holds input()'s prompt)
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "keepme")
-        )
-        is not None
+    # stdout also holds input()'s prompt
+    assert capsys.readouterr().out == (
+        "This unschedules ALL pg_cron jobs for backend 'default', including "
+        "admin-authored schedules. Proceed? [y/N] Aborted.\n"
     )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "keepme")
+    ) == (utils.fetch_live_database(), True)

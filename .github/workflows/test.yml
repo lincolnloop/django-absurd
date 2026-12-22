@@ -29,13 +29,6 @@ jobs:
           - py315-django61
           - dev
           - bench_harness
-        # Named for the resolution, not the Python, so a required check survives a
-        # Python bump.
-        include:
-          - env: py312-django61-mypy
-            name: mypy-lowest
-          - env: py315-django61-mypy
-            name: mypy-highest
     env:
       PGHOST: localhost
       PGUSER: postgres
@@ -51,23 +44,22 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.1
       - name: Start Postgres services
-        # A mypy env reads the tree and never connects, and `bench_harness` installs no
-        # `django_absurd.pg_cron`, so neither pays for the extension image.
-        if: ${{ !contains(matrix.env, 'mypy') }}
+        # `bench_harness` installs no `django_absurd.pg_cron`, so it doesn't pay for the
+        # extension image.
         run: >-
           docker compose up -d --build --wait
           ${{ matrix.env == 'bench_harness' && 'db' || 'db db_pg_cron' }}
       - name: Run tox
         run: uvx --with tox-uv tox -e "${{ matrix.env }}"
       - name: Upload coverage to Codecov
-        if: ${{ (success() || failure()) && !contains(matrix.env, 'mypy') }}
+        if: ${{ success() || failure() }}
         uses: codecov/codecov-action@v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: ${{ matrix.env }}
           fail_ci_if_error: true
       - name: Upload test results to Codecov
-        if: ${{ (success() || failure()) && !contains(matrix.env, 'mypy') }}
+        if: ${{ success() || failure() }}
         uses: codecov/codecov-action@v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

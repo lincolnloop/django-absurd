@@ -44,8 +44,7 @@ def test_enqueuing_attaches_nothing(dj_absurd: AbsurdTestRuntime) -> None:
 def test_running_the_worker_gives_the_package_a_console_handler() -> None:
     utils.start_worker(queue="default")
     logger = logging.getLogger("django_absurd")
-    assert len(logger.handlers) == 1
-    assert isinstance(logger.handlers[0], logging.StreamHandler)
+    assert [type(handler) for handler in logger.handlers] == [logging.StreamHandler]
     assert logger.level == logging.INFO
 
 
@@ -88,7 +87,9 @@ def test_a_logging_config_that_names_someone_else_still_gets_the_default(
 ) -> None:
     settings.LOGGING = config
     absurd_logging.attach_console_handler()
-    assert len(logging.getLogger("django_absurd").handlers) == 1
+    assert [
+        type(handler) for handler in logging.getLogger("django_absurd").handlers
+    ] == [logging.StreamHandler]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -98,7 +99,9 @@ def test_attaching_twice_does_not_duplicate_the_handler(
     settings.TASKS = utils.make_tasks_settings()
     absurd_logging.attach_console_handler()
     absurd_logging.attach_console_handler()
-    assert len(logging.getLogger("django_absurd").handlers) == 1
+    assert [
+        type(handler) for handler in logging.getLogger("django_absurd").handlers
+    ] == [logging.StreamHandler]
 
 
 def test_the_sync_client_gets_only_the_hook_it_can_run() -> None:
@@ -110,7 +113,7 @@ def test_the_sync_client_gets_only_the_hook_it_can_run() -> None:
     client = get_absurd_client()
     assert set(client._hooks) == {"before_spawn"}
     assert client._hooks["before_spawn"] is hooks.log_before_spawn
-    assert inspect.iscoroutinefunction(hooks.log_task_execution)
+    assert inspect.iscoroutinefunction(hooks.log_task_execution) is True
 
 
 def test_the_worker_defers_the_handler_to_a_root_only_logging_config(

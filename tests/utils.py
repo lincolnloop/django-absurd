@@ -200,7 +200,7 @@ def get_absurd_connection_params() -> dict[str, t.Any]:
 
 
 @contextlib.contextmanager
-def hide_absurd_schema() -> t.Iterator[None]:
+def hide_absurd_schema() -> t.Generator[None, None, None]:
     """Make the Absurd schema unreachable inside the block, then restore it.
 
     A rename, not a drop: nothing is destroyed, so the schema comes back with its
@@ -315,7 +315,7 @@ class RecordingReceiver:
 @contextlib.contextmanager
 def connect_receiver(
     signal: Signal, receiver: t.Any, *, sender: type
-) -> t.Iterator[None]:
+) -> t.Generator[None, None, None]:
     """Connect for the duration of the block, always disconnecting.
 
     connect() sits inside the try so a failure anywhere after it still disconnects; a
@@ -331,7 +331,7 @@ def connect_receiver(
 
 
 @contextlib.contextmanager
-def answer(text: str) -> t.Iterator[None]:
+def answer(text: str) -> t.Generator[None, None, None]:
     """Feed a line to the next input() prompt via a real stdin (no mock)."""
     original = sys.stdin
     sys.stdin = io.StringIO(text)

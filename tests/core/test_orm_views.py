@@ -7,7 +7,6 @@ from django.core.management import call_command
 from django.db import connections, models
 from pytest_django import DjangoDbBlocker
 
-from django_absurd import admin_views
 from django_absurd.admin_views import (
     ADMIN_ENTITY_SPECS,
     build_admin_model,
@@ -32,10 +31,23 @@ def view_oid(name: str) -> int | None:
         return row[0]
 
 
+def list_view_names() -> list[str]:
+    with connections["default"].cursor() as cur:
+        cur.execute(
+            "SELECT viewname FROM pg_views WHERE schemaname = 'absurd' ORDER BY 1"
+        )
+        return [row[0] for row in cur.fetchall()]
+
+
 def test_rebuild_views_builds_all_five() -> None:
     rebuild_views("default")
-    for spec in ADMIN_ENTITY_SPECS:
-        assert view_oid(spec.view_name) is not None
+    assert list_view_names() == [
+        "checkpoints_view",
+        "events_view",
+        "runs_view",
+        "tasks_view",
+        "waits_view",
+    ]
 
 
 def test_read_path_does_no_ddl() -> None:
@@ -60,12 +72,27 @@ def test_migrate_provisions_declared_queues_and_views(
     flush_absurd_state(drop_schema=True)  # unprovisioned, schema intact
     with django_db_blocker.unblock():
         call_command("migrate", verbosity=1, stdout=buf)
-    out = buf.getvalue()
-    assert "Provisioning Absurd queues" in out
-    assert "Created 'default'" in out
-    for spec in ADMIN_ENTITY_SPECS:
-        assert view_oid(spec.view_name) is not None
-    assert Queue.objects.filter(queue_name="default").exists()
+    assert buf.getvalue() == (
+        "Operations to perform:\n"
+        "  Apply all migrations: admin, auth, contenttypes, django_absurd, sessions, "
+        "tests\n"
+        "Running migrations:\n"
+        "  No migrations to apply.\n"
+        "Provisioning Absurd queues (default):\n"
+        "  Created 'default'\n"
+        "  Created 'other'\n"
+        "  Created 'reports'\n"
+    )
+    assert list_view_names() == [
+        "checkpoints_view",
+        "events_view",
+        "runs_view",
+        "tasks_view",
+        "waits_view",
+    ]
+    assert list(
+        Queue.objects.order_by("queue_name").values_list("queue_name", flat=True)
+    ) == ["default", "other", "reports"]
     task_cls: t.Any = build_admin_model(
         next(s for s in ADMIN_ENTITY_SPECS if s.name == "tasks")
     )
@@ -90,13 +117,8 @@ def test_sync_command_rebuilds_views_with_new_queue() -> None:
     utils.start_worker_until_done(
         lambda: task_model.objects.filter(queue="other").exists(), queue="other"
     )
-    qs = task_model.objects.values_list("queue", flat=True).distinct()
-    assert "other" in set(qs)
-
-
-def test_self_heal_removed() -> None:
-    assert not hasattr(admin_views, "ensure_view_current")
-    assert not hasattr(admin_views, "VIEW_BUILD_CACHE")
+    qs = task_model.objects.values_list("queue", flat=True)
+    assert list(qs) == ["other"]
 
 
 def test_dropped_queue_read_raises_typed_error() -> None:

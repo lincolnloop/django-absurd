@@ -19,6 +19,7 @@ from django_absurd.worker import WorkerOptions, run_worker
 class Command(AbsurdCommand):
     help = "Start the Absurd task worker."
 
+    @t.override
     def add_arguments(self, parser: "CommandParser") -> None:
         parser.add_argument(
             "--queue",
@@ -63,6 +64,7 @@ class Command(AbsurdCommand):
             help="Run the beat scheduler in the worker loop.",
         )
 
+    @t.override
     def handle(self, *args: t.Any, **options: t.Any) -> None:
         absurd_logging.attach_console_handler()
         backend = resolve_backend()

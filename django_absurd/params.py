@@ -62,7 +62,7 @@ class AbsurdParams(ParamsBase):
                 "    def send_report(user_id: int) -> None: ..."
             )
             raise TypeError(msg)
-        target.absurd_params = build_merged_spawn_options(  # type: ignore[attr-defined]  # dynamic attribute on decorated callable
+        target.absurd_params = build_merged_spawn_options(  # ty: ignore[invalid-assignment]
             getattr(target, "absurd_params", None), self.kwargs
         )
         return target

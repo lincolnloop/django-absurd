@@ -11,10 +11,41 @@ import uuid
 
 import psycopg
 import psycopg.sql
+from bs4 import BeautifulSoup, Tag
 from django.db import connections
 
 from django_absurd.connection import open_central_connection, resolve_cron_database
-from tests.utils import make_tasks_settings
+from django_absurd.pg_cron.models import ScheduledTask
+from tests.utils import HasContent, make_tasks_settings
+
+
+def get_form_errors(response: HasContent) -> list[str]:
+    """Every error-list item the rendered admin form shows, in page order."""
+    soup = BeautifulSoup(response.content, "html.parser")
+    return [item.get_text() for item in soup.select("ul.errorlist li")]
+
+
+def get_changelist_rows(response: HasContent) -> list[list[str]]:
+    """Each changelist row's cells as text, a boolean icon read as its alt text."""
+    soup = BeautifulSoup(response.content, "html.parser")
+    return [
+        [read_cell(cell) for cell in row.select("th, td")]
+        for row in soup.select("#result_list tbody tr")
+    ]
+
+
+def read_cell(cell: Tag) -> str:
+    icon = cell.select_one("img")
+    return str(icon.get("alt")) if icon is not None else cell.get_text(strip=True)
+
+
+def fetch_scheduled_tasks() -> list[dict[str, t.Any]]:
+    """Every ScheduledTask row as a dict of its columns, ordered by (source, name),
+    without the sequence-assigned pk."""
+    return [
+        {column: value for column, value in row.items() if column != "id"}
+        for row in ScheduledTask.objects.order_by("source", "name").values()
+    ]
 
 
 def fetch_live_database() -> str:
@@ -210,7 +241,9 @@ def drop_scratch_database(target: str) -> None:
 
 
 @contextlib.contextmanager
-def open_admin_connection(dbname: str) -> t.Iterator[psycopg.Cursor[t.Any]]:
+def open_admin_connection(
+    dbname: str,
+) -> t.Generator[psycopg.Cursor[t.Any], None, None]:
     """A raw autocommit admin cursor on ``dbname`` (CREATE/DROP DATABASE and DDL can't
     run in a transaction), built from the default connection's params."""
     params: dict[str, t.Any] = connections["default"].get_connection_params()
@@ -228,10 +261,10 @@ def build_producer_jobname(target: str) -> str:
     return f"_dj:{target}:s:producer"
 
 
-def read_absurd_schema_sql() -> str:
+def read_absurd_schema_sql() -> bytes:
     migrations = importlib.resources.files("django_absurd.migrations")
-    return "\n".join(
-        migrations.joinpath(name).read_text(encoding="utf-8")
+    return b"\n".join(
+        migrations.joinpath(name).read_bytes()
         for name in ("0001_initial_0_5_0.sql", "0002_absurd_0_5_1.sql")
     )
 

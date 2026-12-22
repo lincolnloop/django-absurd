@@ -112,26 +112,33 @@ def test_a_drain_reads_its_rates_and_its_totals_over_different_windows() -> None
     """
     insert_saturation_rows()
 
-    metrics = analysis.analyze_saturation("bench", None, EPOCH + MID_DRAIN_MARK)
-    assert {
-        "n_runs": metrics["n_runs"],
-        "fairness": metrics["fairness"],
-        "n_tasks": metrics["n_tasks"],
-        "total_runs": metrics["total_runs"],
-        "total_tasks": metrics["total_tasks"],
-        "extra_runs": metrics["extra_runs"],
-        "max_attempt": metrics["max_attempt"],
-    } == {
+    assert analysis.analyze_saturation("bench", None, EPOCH + MID_DRAIN_MARK) == {
+        # Every row, the failed first attempt of the 3 s task included.
+        "n_tasks": 11,
         # The six rows completing after 4 s, claimed two by `bench-0` and four by
         # `bench-1`.
         "n_runs": 6,
-        "fairness": {"bench-0": 2, "bench-1": 4},
-        # Every row, the failed first attempt of the 3 s task included.
-        "n_tasks": 11,
         "total_runs": 12,
         "total_tasks": 11,
-        "extra_runs": 1,
         "max_attempt": 2,
+        "extra_runs": 1,
+        "degenerate_window": False,
+        # 0.8 * 6 completions over the 5.5 s..9.5 s trimmed completion span.
+        "throughput_per_s": pytest.approx(1.2),
+        "fairness": {"bench-0": 2, "bench-1": 4},
+        "fairness_ratio": pytest.approx(0.5),
+        "queue_wait_p50_s": pytest.approx(1.2),
+        "queue_wait_p90_s": pytest.approx(1.9),
+        "queue_wait_p99_s": pytest.approx(2.17),
+        "execution_p50_s": pytest.approx(0.85),
+        "execution_p90_s": pytest.approx(1.05),
+        "execution_p99_s": pytest.approx(1.095),
+        "end_to_end_p50_s": pytest.approx(2.05),
+        "end_to_end_p90_s": pytest.approx(2.9),
+        "end_to_end_p99_s": pytest.approx(3.26),
+        "profile_slices": None,
+        "profile_median_per_s": None,
+        "profile_cv": None,
     }
 
 

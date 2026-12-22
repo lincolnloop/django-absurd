@@ -55,7 +55,9 @@ def resolve_cron_database(alias: str) -> str:
 
 
 @contextmanager
-def open_central_connection(alias: str) -> t.Iterator[psycopg.Cursor[t.Any]]:
+def open_central_connection(
+    alias: str,
+) -> t.Generator[psycopg.Cursor[t.Any], None, None]:
     # DEDICATED short-lived connection to the CENTRAL pg_cron metadata DB (auto-
     # discovered via resolve_cron_database), NOT Django's registered connection —
     # cron.job/cron.job_run_details live there, which may differ from the app DB.

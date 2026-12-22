@@ -309,7 +309,7 @@ def provision_backend(backend: backends.AbsurdBackend) -> SyncResult:
 
 
 @contextlib.contextmanager
-def lock_provisioning(using: str) -> t.Iterator[None]:
+def lock_provisioning(using: str) -> t.Generator[None, None, None]:
     """Serialize concurrent provisioners, which a deploy runs by the handful.
 
     Both halves of provisioning create objects by name with no lock held while the name

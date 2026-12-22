@@ -5,7 +5,6 @@ from django.core.management import call_command
 from pytest_django import Settings
 
 from django_absurd.pg_cron import catalog
-from django_absurd.pg_cron.choices import Source
 from django_absurd.pg_cron.reconcile import (
     CLEANUP_COMMAND,
     CLEANUP_NAME,
@@ -51,12 +50,9 @@ def test_cleanup_job_is_isolated_to_its_own_lane(
 
     call_command("absurd_sync_crons")
 
-    live_db = utils.fetch_live_database()
-    settings_jobs = utils.fetch_managed_jobs(live_db, source=Source.SETTINGS)
-    admin_jobs = utils.fetch_managed_jobs(live_db, source=Source.ADMIN)
-    assert [r[0] for r in settings_jobs] == []
-    assert [r[0] for r in admin_jobs] == []
-    assert [r[0] for r in fetch_cleanup_lane()] == [build_cleanup_jobname()]
+    assert utils.fetch_managed_jobs(utils.fetch_live_database()) == [
+        (build_cleanup_jobname(), "17 * * * *", CLEANUP_COMMAND, True)
+    ]
 
 
 def test_sync_unschedules_cleanup_job_when_cleanup_dropped(
@@ -64,7 +60,9 @@ def test_sync_unschedules_cleanup_job_when_cleanup_dropped(
 ) -> None:
     settings.TASKS = build_cleanup_tasks("17 * * * *")
     call_command("absurd_sync_crons")
-    assert fetch_cleanup_lane() != []
+    assert fetch_cleanup_lane() == [
+        (build_cleanup_jobname(), "17 * * * *", CLEANUP_COMMAND, True)
+    ]
 
     settings.TASKS = utils.build_pg_cron_tasks({}, pg_cron_on_test_db=True)
     call_command("absurd_sync_crons")
@@ -79,7 +77,9 @@ def test_absurd_flush_command_removes_cleanup_job(
 
     call_command("absurd_sync_crons")
     call_command("absurd_sync_queues")
-    assert fetch_cleanup_lane() != []
+    assert fetch_cleanup_lane() == [
+        (build_cleanup_jobname(), "17 * * * *", CLEANUP_COMMAND, True)
+    ]
 
     call_command("absurd_flush", "--noinput")
 
@@ -91,7 +91,9 @@ def test_teardown_removes_cleanup_job(
 ) -> None:
     settings.TASKS = build_cleanup_tasks("17 * * * *")
     call_command("absurd_sync_crons")
-    assert fetch_cleanup_lane() != []
+    assert fetch_cleanup_lane() == [
+        (build_cleanup_jobname(), "17 * * * *", CLEANUP_COMMAND, True)
+    ]
 
     call_command("absurd_sync_crons", "--teardown", "--no-input")
 

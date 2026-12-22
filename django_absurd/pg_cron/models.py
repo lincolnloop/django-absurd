@@ -55,8 +55,6 @@ def get_declared_queue_choices() -> list[tuple[str, str]]:
 class ScheduledTask(models.Model):
     Source = Source
 
-    objects = models.Manager()
-
     name = models.CharField(validators=[validate_name_charset])
     source = models.CharField(choices=Source.choices, default=Source.SETTINGS)
     task = models.CharField(validators=[validate_task_path])
@@ -118,9 +116,11 @@ class ScheduledTask(models.Model):
             ),
         ]
 
+    @t.override
     def __str__(self) -> str:
         return f"{self.source}:{self.name}"
 
+    @t.override
     def clean(self) -> None:
         errors: dict[str, list[str]] = {}
         # The grammar rule needs no backend — only the queue rule does — so a
@@ -129,10 +129,6 @@ class ScheduledTask(models.Model):
             validate_pg_cron_schedule(self.cron)
         except ValidationError as exc:
             errors["cron"] = exc.messages
-        # A blank queue is invalid whatever is configured: the add form excludes the
-        # field, so nothing else rejects one when no backend resolved the task's own.
-        if not self.queue:
-            errors["queue"] = ["This field cannot be blank."]
         backend = get_absurd_backend()
         if backend is not None:
             errors.update(self.validate_queue_against_backend(backend))

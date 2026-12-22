@@ -81,7 +81,7 @@ def install_absurd_cleanup() -> None:
         )
         raise RuntimeError(msg)
 
-    original = TransactionTestCase._post_teardown  # type: ignore[attr-defined]  # noqa: SLF001 -- Django exposes no public teardown hook to wrap
+    original = TransactionTestCase._post_teardown  # ty: ignore[missing-attribute]  # noqa: SLF001 -- Django exposes no public teardown hook to wrap
     if getattr(original, CLEANUP_MARKER, False):
         return
 
@@ -91,7 +91,7 @@ def install_absurd_cleanup() -> None:
         flush_absurd_after_teardown(self)
 
     setattr(_post_teardown_with_absurd_cleanup, CLEANUP_MARKER, True)
-    TransactionTestCase._post_teardown = _post_teardown_with_absurd_cleanup  # type: ignore[attr-defined]  # noqa: SLF001 -- Django exposes no public teardown hook to wrap
+    TransactionTestCase._post_teardown = _post_teardown_with_absurd_cleanup  # ty: ignore[missing-attribute]  # noqa: SLF001 -- Django exposes no public teardown hook to wrap
 
 
 def flush_absurd_after_teardown(instance: TransactionTestCase) -> None:
@@ -102,7 +102,7 @@ def flush_absurd_after_teardown(instance: TransactionTestCase) -> None:
     own aliases), when no Absurd backend is configured, or when the Absurd database is
     not among the case's declared ``databases`` (respecting the ``"__all__"`` sentinel).
     """
-    if isinstance(instance, TestCase) and instance._databases_support_transactions():  # type: ignore[attr-defined]  # noqa: SLF001 -- mirrors Django's own TestCase._fixture_teardown; no public equivalent
+    if isinstance(instance, TestCase) and instance._databases_support_transactions():  # ty: ignore[missing-attribute]  # noqa: SLF001 -- mirrors Django's own TestCase._fixture_teardown; no public equivalent
         return
 
     if not backends.get_absurd_backends():
@@ -375,7 +375,9 @@ class AbsurdTestRuntime:
         return snapshots
 
     @contextmanager
-    def freeze_time(self, instant: dt.datetime | None = None) -> t.Iterator[FrozenTime]:
+    def freeze_time(
+        self, instant: dt.datetime | None = None
+    ) -> t.Generator[FrozenTime, None, None]:
         """Pin BOTH clocks — Python's and Postgres's — for the duration of the block.
 
         ``instant`` is a timezone-aware ``datetime``, or ``None`` for real now at
@@ -649,7 +651,7 @@ def decode_params(params: t.Any) -> tuple[list[t.Any], dict[str, t.Any]]:
 
 
 @contextmanager
-def open_test_connection(alias: str) -> t.Iterator[psycopg.Cursor[t.Any]]:
+def open_test_connection(alias: str) -> t.Generator[psycopg.Cursor[t.Any], None, None]:
     """Open a dedicated, short-lived, UTC-pinned connection for a test read.
 
     BOTH ``cursor_factory`` and ``context`` are dropped: ``context`` carries Django's

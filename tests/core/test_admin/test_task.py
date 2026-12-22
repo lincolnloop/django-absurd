@@ -1,3 +1,4 @@
+import datetime as dt
 import typing as t
 import uuid
 
@@ -11,6 +12,7 @@ from pytest_django import DjangoDbBlocker
 
 from django_absurd import worker
 from django_absurd.admin_views import ADMIN_ENTITY_SPECS, build_admin_model
+from django_absurd.models import Run
 from django_absurd.queues import get_absurd_client
 from django_absurd.test import AbsurdTestRuntime
 from tests import atasks, tasks, utils
@@ -46,9 +48,9 @@ def find_task(queue: str, task_name: str) -> t.Any:
     return model.objects.filter(queue=queue, task_name=task_name).first()
 
 
-def extract_field_texts(rows: "ResultSet[Tag]", field: str) -> set[str]:
-    """Extract text from field elements in result rows."""
-    return {t.cast("Tag", r.select_one(f".{field}")).get_text(strip=True) for r in rows}
+def extract_field_texts(rows: "ResultSet[Tag]", field: str) -> list[str]:
+    """Extract text from field elements in result rows, in row order."""
+    return [t.cast("Tag", r.select_one(f".{field}")).get_text(strip=True) for r in rows]
 
 
 def test_changelist_unions_and_filters(admin_user: User, client: Client) -> None:
@@ -59,21 +61,17 @@ def test_changelist_unions_and_filters(admin_user: User, client: Client) -> None
     rows = result_rows(soup)
     queues = extract_field_texts(rows, "field-queue")
     names = extract_field_texts(rows, "field-task_name")
-    assert queues == {"default", "other"}
-    assert names == {"tests.tasks.add", "tests.tasks.boom"}
-
-    sidebar = soup.select_one("#changelist-filter")
-    assert sidebar is not None
-    assert sidebar.select_one('a[href*="queue=default"]') is not None
-    assert sidebar.select_one('a[href*="queue=other"]') is not None
+    assert queues == ["default", "other", "default"]
+    assert names == ["tests.tasks.boom", "tests.tasks.add", "tests.tasks.add"]
+    assert extract_filter_choices(soup, "queue") == {"default", "other", "reports"}
 
     resp2 = client.get(CHANGELIST, {"queue": "other"})
     fsoup = parse_html(resp2)
     frows = result_rows(fsoup)
     fqueues = extract_field_texts(frows, "field-queue")
-    assert fqueues == {"other"}
+    assert fqueues == ["other"]
     fnames = extract_field_texts(frows, "field-task_name")
-    assert fnames == {"tests.tasks.add"}  # boom is on the default queue only
+    assert fnames == ["tests.tasks.add"]
 
 
 def test_changelist_shows_mixed_states(admin_user: User, client: Client) -> None:
@@ -82,7 +80,7 @@ def test_changelist_shows_mixed_states(admin_user: User, client: Client) -> None
     resp = client.get(CHANGELIST)
     soup = parse_html(resp)
     states = extract_field_texts(result_rows(soup), "field-state")
-    assert states == {"pending", "completed", "failed"}
+    assert states == ["pending", "failed", "completed"]
 
 
 def test_changelist_filters_by_state(admin_user: User, client: Client) -> None:
@@ -91,11 +89,11 @@ def test_changelist_filters_by_state(admin_user: User, client: Client) -> None:
     resp_failed = client.get(CHANGELIST, {"state": "failed"})
     failed = parse_html(resp_failed)
     failed_states = extract_field_texts(result_rows(failed), "field-state")
-    assert failed_states == {"failed"}
+    assert failed_states == ["failed"]
     resp_pending = client.get(CHANGELIST, {"state": "pending"})
     pending = parse_html(resp_pending)
     pending_states = extract_field_texts(result_rows(pending), "field-state")
-    assert pending_states == {"pending"}
+    assert pending_states == ["pending"]
 
 
 def test_changelist_search_narrows_by_task_name(
@@ -106,14 +104,17 @@ def test_changelist_search_narrows_by_task_name(
     resp = client.get(CHANGELIST, {"q": "tests.tasks.boom"})
     soup = parse_html(resp)
     names = extract_field_texts(result_rows(soup), "field-task_name")
-    assert names == {"tests.tasks.boom"}
+    assert names == ["tests.tasks.boom"]
 
 
-def test_changelist_orders_newest_task_first(admin_user: User, client: Client) -> None:
+def test_changelist_orders_newest_task_first(
+    admin_user: User, client: Client, dj_absurd: AbsurdTestRuntime
+) -> None:
     # The older task lands on a queue nothing drains, so it never starts: creation
     # order and start order disagree, and only creation order puts `newer` on top.
-    older = tasks.add.using(queue_name="other").enqueue(1, 1)
-    newer = tasks.add.enqueue(2, 2)
+    with dj_absurd.freeze_time(dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)):
+        older = tasks.add.using(queue_name="other").enqueue(1, 1)
+        newer = tasks.add.enqueue(2, 2)
     worker.drain_queue("default")
     client.force_login(admin_user)
     resp = client.get(CHANGELIST)
@@ -124,11 +125,11 @@ def test_changelist_orders_newest_task_first(admin_user: User, client: Client) -
         for r in rows
         if (el := r.select_one(".field-natural_key")) is not None
     ]
-    assert keys.index(newer.id) < keys.index(older.id)
-    # the enqueue_at column renders an actual datetime, not an empty cell
-    enqueue_elem = rows[0].select_one(".field-enqueue_at")
-    assert enqueue_elem is not None
-    assert enqueue_elem.get_text(strip=True) != ""
+    assert keys == [newer.id, older.id]
+    assert extract_field_texts(rows, "field-enqueue_at") == [
+        "March 1, 2026, noon",
+        "March 1, 2026, noon",
+    ]
 
 
 @pytest.mark.usefixtures("_isolate_queues")
@@ -159,7 +160,7 @@ def test_changelist_no_warning_when_all_queues_indexed(
     client.force_login(admin_user)
     resp = client.get(CHANGELIST)
     soup = parse_html(resp)
-    assert soup.select_one("ul.messagelist li.warning") is None
+    assert [li.get_text(strip=True) for li in soup.select("ul.messagelist li")] == []
 
 
 def test_changelist_survives_staleness_detection_failure(
@@ -172,7 +173,8 @@ def test_changelist_survives_staleness_detection_failure(
         resp = client.get(CHANGELIST)
     assert resp.status_code == 200
     # detection failure degrades silently — no spurious staleness warning
-    assert parse_html(resp).select_one("ul.messagelist li.warning") is None
+    soup = parse_html(resp)
+    assert [li.get_text(strip=True) for li in soup.select("ul.messagelist li")] == []
 
 
 def test_detail_shows_state(admin_user: User, client: Client) -> None:
@@ -191,9 +193,11 @@ def test_detail_for_missing_object_does_not_500(
     seed_mixed()
     client.force_login(admin_user)
     resp = client.get(change_url(f"default:{uuid.uuid4()}"))
-    assert resp.status_code in (302, 404)
+    assert resp.status_code == 302
+    assert resp["Location"] == "/admin/"
     resp2 = client.get(queue_change_url("nonexistent"))
-    assert resp2.status_code in (302, 404)
+    assert resp2.status_code == 302
+    assert resp2["Location"] == "/admin/"
 
 
 def test_detail_groups_fields_and_inlines_runs(
@@ -203,26 +207,32 @@ def test_detail_groups_fields_and_inlines_runs(
     client.force_login(admin_user)
     resp = client.get(change_url(completed.id))
     soup = parse_html(resp)
-    legends = {h.get_text(strip=True) for h in soup.select("h2.fieldset-heading")}
-    assert {"State", "Schedule", "Configuration", "Result"} <= legends
+    legends = [h.get_text(strip=True) for h in soup.select("h2.fieldset-heading")]
+    assert legends == ["State", "Schedule", "Configuration", "Result"]
     inline = soup.select_one(".inline-group")
     assert inline is not None
-    assert inline.select_one(".field-attempt") is not None
-    assert inline.select_one(".field-state") is not None
+    attempt = inline.select_one(".field-attempt")
+    assert attempt is not None
+    assert attempt.get_text(strip=True) == "1"
+    state = inline.select_one(".field-state")
+    assert state is not None
+    assert state.get_text(strip=True) == "completed"
     link = inline.select_one('a[href*="/django_absurd/run/"]')
     assert link is not None
-    href = link.get("href")
-    assert href is not None
-    assert isinstance(href, str)
-    assert href.endswith("/change/")
+    run_model: t.Any = Run
+    run = run_model.objects.get(task_id=completed.id.split(":", 1)[1])
+    assert link.get("href") == reverse(
+        "admin:django_absurd_run_change", args=[quote(run.natural_key)]
+    )
 
 
 def test_detail_inlines_checkpoints_and_run_available_at(
     admin_user: User, client: Client, dj_absurd: AbsurdTestRuntime
 ) -> None:
     atasks.DURABLE_STEP_CALLS["n"] = 0
-    atasks.asleep_for_once.enqueue("admin-k")
-    dj_absurd.drain()  # suspends
+    with dj_absurd.freeze_time(dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)):
+        atasks.asleep_for_once.enqueue("admin-k")
+        dj_absurd.drain()  # suspends
     client.force_login(admin_user)
 
     task = find_task("default", "tests.atasks.asleep_for_once")
@@ -230,21 +240,26 @@ def test_detail_inlines_checkpoints_and_run_available_at(
     soup = parse_html(client.get(change_url(task.natural_key)))
 
     groups = soup.select(".inline-group")
-    assert len(groups) >= 2  # runs + checkpoints
-    assert soup.select_one('a[href*="/django_absurd/checkpoint/"]') is not None
-    names = {
+    assert [t.cast("Tag", g.select_one("h2")).get_text(strip=True) for g in groups] == [
+        "Runs",
+        "Checkpoints",
+        "Waits",
+    ]
+    names = [
         cell.get_text(strip=True) for cell in soup.select(".field-checkpoint_name")
-    }
-    assert "bump" in names
+    ]
+    assert names == ["bump", "nap"]
     checkpoint_group = next(
-        g for g in groups if g.select_one('a[href*="/django_absurd/checkpoint/"]')
+        g
+        for g in groups
+        if g.select_one('a[href*="/django_absurd/checkpoint/"]') is not None
     )
     checkpoint_state = checkpoint_group.select_one(".field-state")
     assert checkpoint_state is not None
-    assert checkpoint_state.get_text(strip=True) != ""
+    assert checkpoint_state.get_text(strip=True) == "1"
     available = soup.select_one(".field-available_at")
     assert available is not None
-    assert available.get_text(strip=True) != ""  # sleeping run has a wake time
+    assert available.get_text(strip=True) == "March 8, 2026, noon"
 
 
 def test_detail_inlines_waits_for_a_suspended_await_event(
@@ -258,9 +273,8 @@ def test_detail_inlines_waits_for_a_suspended_await_event(
     assert task is not None
     soup = parse_html(client.get(change_url(task.natural_key)))
 
-    assert soup.select_one('a[href*="/django_absurd/wait/"]') is not None
-    names = {cell.get_text(strip=True) for cell in soup.select(".field-event_name")}
-    assert "wait-admin-demo" in names
+    names = [cell.get_text(strip=True) for cell in soup.select(".field-event_name")]
+    assert names == ["wait-admin-demo"]
 
 
 def test_detail_renders_read_only(admin_user: User, client: Client) -> None:
@@ -274,14 +288,15 @@ def test_detail_renders_read_only(admin_user: User, client: Client) -> None:
     readonly = soup.select_one(".field-task_name .readonly")
     assert readonly is not None
     assert readonly.get_text(strip=True) == "tests.tasks.add"
-    assert soup.select_one('input[name="task_name"]') is None
-    assert soup.select_one('textarea[name="params"]') is None
+    params = soup.select_one(".field-params .readonly")
+    assert params is not None
+    assert params.get_text(strip=True) == '{"args": [2, 3], "kwargs": {}}'
 
 
 def test_add_view_forbidden(admin_user: User, client: Client) -> None:
     client.force_login(admin_user)
     resp = client.get(ADD)
-    assert resp.status_code in (403, 302)
+    assert resp.status_code == 403
 
 
 def test_admin_labels_app_as_absurd(admin_user: User, client: Client) -> None:

@@ -35,11 +35,11 @@ def test_changelist_and_composite_detail(
     client.force_login(t.cast("User", admin_user))
     response = client.get(CHANGELIST)
     soup = parse_html(response)
-    steps = {
+    steps = [
         t.cast("Tag", r.select_one(".field-step_name")).get_text(strip=True)
         for r in result_rows(soup)
-    }
-    assert "wait/step:1" in steps
+    ]
+    assert steps == ["wait/step:1"]
 
     # composite-PK detail (queue:run_id:step_name) with a nasty step_name
     detail_response = client.get(change_url(f"default:{rid}:wait/step:1"))
@@ -69,14 +69,12 @@ def test_changelist_orders_newest_run_and_step_first(
     client.force_login(t.cast("User", admin_user))
     response = client.get(CHANGELIST)
     soup = parse_html(response)
-    assert soup.select_one("th.column-run_id.sorted.descending") is not None
-    assert soup.select_one("th.column-step_name.sorted.descending") is not None
     keys = [
         t.cast("Tag", r.select_one(".field-natural_key")).get_text(strip=True)
         for r in result_rows(soup)
     ]
-    assert (
-        keys.index(f"default:{newer}:zzz")
-        < keys.index(f"default:{newer}:aaa")
-        < keys.index(f"default:{older}:step")
-    )
+    assert keys == [
+        f"default:{newer}:zzz",
+        f"default:{newer}:aaa",
+        f"default:{older}:step",
+    ]

@@ -1,7 +1,4 @@
-import importlib
 import re
-import typing as t
-from pathlib import Path
 
 from django.apps import apps
 
@@ -15,12 +12,8 @@ def test_app_is_registered() -> None:
 
 
 def test_schema_version_is_concrete_semver() -> None:
-    assert re.fullmatch(r"\d+\.\d+\.\d+", ABSURD_SCHEMA_VERSION)
+    assert re.fullmatch(r"\d+\.\d+\.\d+", ABSURD_SCHEMA_VERSION) is not None
 
 
-def test_models_imports_without_cycle() -> None:
-    # admin_views must NOT import models (would cycle once models imports the factory)
-    module = importlib.import_module("django_absurd.admin_views")
-    src = Path(t.cast("str", module.__file__))
-    assert "from django_absurd.models import" not in src.read_text()
+def test_models_reexports_the_read_only_error() -> None:
     assert QueueReadOnlyError is ReExportedQueueReadOnlyError

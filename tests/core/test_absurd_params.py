@@ -12,6 +12,7 @@ from django_absurd import absurd_params
 from django_absurd.connection import register_jsonb_loader
 from django_absurd.queues import get_absurd_client
 from django_absurd.tasks import AbsurdTask
+from django_absurd.test import AbsurdTestRuntime
 from tests import tasks
 
 if t.TYPE_CHECKING:
@@ -108,7 +109,7 @@ def test_params_survive_using_in_both_orderings() -> None:
     assert client.claim_tasks(batch_size=1)[0]["max_attempts"] == 9
 
 
-def test_binding_before_routing_still_routes() -> None:
+def test_binding_before_routing_still_routes(dj_absurd: AbsurdTestRuntime) -> None:
     call_command("absurd_sync_queues")
     result = (
         absurd_params(max_attempts=9)
@@ -116,13 +117,15 @@ def test_binding_before_routing_still_routes() -> None:
         .using(queue_name="other")
         .enqueue(1, 2)
     )
-    assert result.id.startswith("other:")
+    snapshot = dj_absurd.get_result(result.id)
+    assert snapshot.queue == "other"
+    assert snapshot.task_name == "tests.tasks.with_default_attempts"
 
 
 def test_a_task_from_another_backend_binds_and_spawns() -> None:
     call_command("absurd_sync_queues")
     routed = multiply_on_immediate_backend.using(backend="default")
-    assert not isinstance(routed, AbsurdTask)  # kept task_class = Task
+    assert type(routed) is Task
     absurd_params(max_attempts=9).bind(routed).enqueue(3, 4)
     register_jsonb_loader(connections["default"].connection)
     claimed = get_absurd_client().claim_tasks(batch_size=1)
@@ -172,8 +175,10 @@ def test_enqueuing_inert_params_off_backend_warns_once(
         )
     ]
     # The immediate backend still ran the task; only the params were inert.
-    assert Group.objects.filter(name="off-backend-ran").exists()
-    assert Group.objects.filter(name="off-backend-ran-again").exists()
+    assert list(Group.objects.order_by("pk").values_list("name", flat=True)) == [
+        "off-backend-ran",
+        "off-backend-ran-again",
+    ]
 
 
 def test_enqueuing_params_routed_off_backend_warns(

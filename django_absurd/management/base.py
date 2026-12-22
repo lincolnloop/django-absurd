@@ -53,6 +53,7 @@ class AbsurdCommand(BaseCommand):
     original chain via ``from exc``.
     """
 
+    @t.override
     def execute(self, *args: t.Any, **options: t.Any) -> t.Any:
         try:
             return super().execute(*args, **options)

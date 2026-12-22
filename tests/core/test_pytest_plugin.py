@@ -47,15 +47,31 @@ def test_flush_absurd_state_truncates_rows_by_default() -> None:
     flush_absurd_state()
 
     assert task_model.objects.filter(queue="default").count() == 0
-    assert Queue.objects.filter(queue_name="default").exists()  # schema untouched
+    assert list(
+        Queue.objects.order_by("queue_name").values_list("queue_name", flat=True)
+    ) == [
+        "default",
+        "other",
+        "reports",
+    ]
 
 
 def test_flush_absurd_state_drops_schema_when_requested() -> None:
     tasks.add.enqueue(1, 2)
+    assert list(
+        Queue.objects.order_by("queue_name").values_list("queue_name", flat=True)
+    ) == [
+        "default",
+        "other",
+        "reports",
+    ]
 
     flush_absurd_state(drop_schema=True)
 
-    assert not Queue.objects.filter(queue_name="default").exists()
+    assert (
+        list(Queue.objects.order_by("queue_name").values_list("queue_name", flat=True))
+        == []
+    )
 
 
 def test_flush_absurd_state_is_a_noop_on_an_unmigrated_schema(
@@ -98,7 +114,13 @@ def test_flush_absurd_state_tolerates_a_missing_queue_table() -> None:
 
     flush_absurd_state()  # must not raise
 
-    assert Queue.objects.filter(queue_name="other").exists()  # catalog row untouched
+    assert list(
+        Queue.objects.order_by("queue_name").values_list("queue_name", flat=True)
+    ) == [
+        "default",
+        "other",
+        "reports",
+    ]
 
 
 @pytest.mark.usefixtures("_isolate_queues")
@@ -110,7 +132,7 @@ def test_flush_absurd_state_truncates_an_undeclared_queues_idempotency_table() -
     with connections["default"].cursor() as cur:
         cur.execute("SELECT absurd.create_queue('outofband', 'partitioned')")
         cur.execute("SELECT to_regclass('absurd.i_outofband') IS NOT NULL")
-        assert cur.fetchone()[0], "absurd.create_queue no longer builds i_<queue>"
+        assert cur.fetchone()[0] is True
         cur.execute(
             "INSERT INTO absurd.i_outofband (idempotency_key, task_id)"
             " VALUES ('k', gen_random_uuid())"
@@ -145,7 +167,13 @@ def test_post_teardown_hook_truncates_absurd_state() -> None:
     probe._post_teardown()
 
     assert task_model.objects.filter(queue="default").count() == 0
-    assert Queue.objects.filter(queue_name="default").exists()  # truncate, not drop
+    assert list(
+        Queue.objects.order_by("queue_name").values_list("queue_name", flat=True)
+    ) == [
+        "default",
+        "other",
+        "reports",
+    ]
 
 
 def test_post_teardown_hook_skips_undeclared_absurd_alias() -> None:
@@ -199,7 +227,6 @@ def test_install_absurd_cleanup_wraps_a_fresh_post_teardown() -> None:
     try:
         install_absurd_cleanup()
 
-        assert TxnCase._post_teardown is not original
         assert TxnCase._post_teardown.__wrapped__ is original
     finally:
         TxnCase._post_teardown = installed
@@ -453,5 +480,5 @@ def test_plugin_module_imports_cleanly() -> None:
     # re-executes them under coverage — and doubles as a smoke test that the shipped
     # entry-point module imports cleanly and exposes its public surface.
     importlib.reload(pytest_plugin)
-    assert callable(pytest_plugin.pytest_configure)
-    assert callable(pytest_plugin.dj_absurd)
+    assert callable(pytest_plugin.pytest_configure) is True
+    assert callable(pytest_plugin.dj_absurd) is True

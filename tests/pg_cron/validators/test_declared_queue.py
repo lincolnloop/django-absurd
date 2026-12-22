@@ -2,7 +2,6 @@ import pytest
 from pytest_django import Settings
 
 from tests.pg_cron.validators.utils import (
-    ValidateSubject,
     validate_from_model,
     validate_from_system_check,
 )
@@ -16,8 +15,7 @@ def test_undeclared_queue_override_rejected_by_check(
     # calls validate_declared_queue with the override value and emits the custom
     # message.
     result = validate_from_system_check(settings, capsys, queue="ghost")
-    assert result
-    assert "queue 'ghost' is not declared." in result
+    assert result == ["queue 'ghost' is not declared."]
 
 
 def test_undeclared_queue_override_rejected_by_model(
@@ -26,8 +24,10 @@ def test_undeclared_queue_override_rejected_by_model(
     # Model full_clean: the queue field's callable choices enforce membership at the
     # field level (Django emits its own message) before clean() runs.
     result = validate_from_model(settings, queue="ghost")
-    assert result
-    assert "Value 'ghost' is not a valid choice." in result
+    assert result == [
+        "Value 'ghost' is not a valid choice.",
+        "queue 'ghost' is not declared.",
+    ]
 
 
 # The form (admin POST) subject is omitted for the explicit-queue override case:
@@ -35,14 +35,23 @@ def test_undeclared_queue_override_rejected_by_model(
 # value like "ghost" cannot reach the server via the normal admin form POST.
 
 
-def test_bad_task_no_queue_reports_task_not_queue(
-    validate_check_and_model: ValidateSubject,
+# Blank queue + a path that is not a task: validate_declared_queue must SWALLOW the
+# task error (reported by validate_task_path), not mislabel it as a queue error. Check
+# + model only: queue is a required no-blank-choice field, so the admin form can't
+# submit a blank queue to reach this branch.
+def test_bad_task_no_queue_reports_task_not_queue_by_check(
+    capsys: pytest.CaptureFixture[str],
+    settings: Settings,
 ) -> None:
-    # blank queue + unimportable/not-a-task path: validate_declared_queue must
-    # SWALLOW the task error (reported by validate_task_path) and not mislabel it as
-    # a queue error. Check + model only: queue is now a required no-blank-choice
-    # field, so the admin form can't submit a blank queue to reach this branch.
-    result = validate_check_and_model(queue="", task="os.getpid")
-    assert result
-    assert "is not a Django task." in result
-    assert "is not declared" not in result
+    result = validate_from_system_check(settings, capsys, queue="", task="os.getpid")
+    assert result == ["'os.getpid' is not a Django task."]
+
+
+def test_bad_task_no_queue_reports_task_not_queue_by_model(
+    settings: Settings,
+) -> None:
+    result = validate_from_model(settings, queue="", task="os.getpid")
+    assert result == [
+        "'os.getpid' is not a Django task.",
+        "This field cannot be blank.",
+    ]

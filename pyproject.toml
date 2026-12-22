@@ -8,11 +8,9 @@ dev = [
   "beautifulsoup4==4.15.0",
   "build==1.6.1",
   "dj-database-url==3.1.2",
-  "django-stubs==6.1.2",
   "git-cliff==2.14.2",
   "hatch-vcs==0.5.0",
   "hatchling==1.33.0",
-  "mypy==2.4.1",
   "psycopg[binary]==3.3.9",
   "pytest-asyncio==1.5.0",
   "pytest-cov==7.1.0",
@@ -23,8 +21,12 @@ dev = [
   "pytest==9.2.0",
   "ruff==0.17.6",
   "time-machine==3.6.0",
-  "types-croniter==6.2.4.20261122",
   "zensical==0.1.5",
+]
+typecheck = [
+  "django-stubs==6.1.3",
+  "ty==1.4.0",
+  "types-croniter==6.2.4.20261122",
 ]
 
 [project]
@@ -107,9 +109,6 @@ patch = ["subprocess", "_exit"]
 # filename, so same-named files in different dirs (`tasks.py`) would merge into one.
 source_dirs = ["django_absurd", "tests"]
 
-[tool.django-stubs]
-django_settings_module = "tests.pg_cron.settings"
-
 [tool.hatch]
 
 [tool.hatch.build.targets.sdist]
@@ -122,21 +121,6 @@ packages = ["django_absurd"]
 
 [tool.hatch.version]
 source = "vcs"
-
-# `benchmarks/` is its own import root (no `__init__.py`, so its commands run from
-# inside it), which without these two keys mypy reads BOTH ways — `stages` and
-# `benchmarks.stages` — and refuses the whole run over the duplicate.
-[tool.mypy]
-exclude = [
-  "^build/",
-  "^dist/",
-  "^\\.tox/",
-  "^examples/",
-]
-explicit_package_bases = true
-mypy_path = ["benchmarks"]
-plugins = ["mypy_django_plugin.main"]
-strict = true
 
 [tool.pytest.ini_options]
 addopts = [
@@ -202,6 +186,30 @@ ban-relative-imports = "all"
 
 [tool.ruff.lint.pylint]
 max-args = 6
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false
+
+# `benchmarks/` is its own import root (no `__init__.py`; its commands run from inside
+# it), so its sibling modules resolve as top-level imports.
+[tool.ty.environment]
+extra-paths = ["benchmarks"]
+
+# Tests assert by identity, never truthiness (tests/CLAUDE.md).
+[[tool.ty.overrides]]
+include = ["tests/**"]
+
+[tool.ty.overrides.rules]
+truthiness-test-of-none-union = "error"
+
+[tool.ty.rules]
+disjoint-cast = "error"
+possibly-unresolved-reference = "error"
+unused-ignore-comment = "error"
+
+# Each example is its own uv project with its own environment.
+[tool.ty.src]
+exclude = ["examples/"]
 
 [tool.uv]
 # Mirror Renovate's minimumReleaseAge cooloff for local/CI resolution.

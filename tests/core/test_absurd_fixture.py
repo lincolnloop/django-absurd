@@ -1,3 +1,4 @@
+import typing as t
 import uuid
 
 import psycopg
@@ -15,6 +16,7 @@ from django_absurd.exceptions import (
 )
 from django_absurd.test import AbsurdTestRuntime
 from tests import tasks, utils
+from tests.models import Payload
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -47,8 +49,12 @@ def test_get_result_reports_a_failed_task_with_its_failure(
     assert snapshot.state == "failed"
     assert snapshot.result is None
     assert snapshot.failure is not None
-    assert snapshot.failure["name"] == "ValueError"
-    assert snapshot.failure["message"] == "boom"
+    # The traceback embeds install paths and version-specific carets; only its last
+    # line is the same on every machine.
+    assert {
+        **snapshot.failure,
+        "traceback": snapshot.failure["traceback"].splitlines()[-1],
+    } == {"name": "ValueError", "message": "boom", "traceback": "ValueError: boom"}
 
 
 def test_get_result_decodes_jsonb_to_python_objects(
@@ -60,8 +66,7 @@ def test_get_result_decodes_jsonb_to_python_objects(
     snapshot = dj_absurd.get_result(result.id)
 
     assert snapshot.args == [{"k": "v", "n": 7}]
-    assert not isinstance(snapshot.args[0], str)
-    assert isinstance(snapshot.result, int)
+    assert snapshot.result == Payload.objects.get().pk
 
 
 def test_get_result_reads_a_task_suspended_on_an_indefinite_await_event(
@@ -339,8 +344,16 @@ def test_drain_returns_every_attempt_of_a_default_retry_burn(
     drained = dj_absurd.drain()
 
     assert [run.attempt for run in drained] == [1, 2, 3, 4, 5]
-    assert {run.state for run in drained} == {"failed"}
-    assert drained[0].failure is not None
+    assert [run.state for run in drained] == ["failed"] * 5
+    # The traceback embeds install paths and version-specific carets; only its last
+    # line is the same on every machine.
+    failures = [t.cast("dict[str, str]", run.failure) for run in drained]
+    assert [
+        {**failure, "traceback": failure["traceback"].splitlines()[-1]}
+        for failure in failures
+    ] == [
+        {"name": "ValueError", "message": "boom", "traceback": "ValueError: boom"}
+    ] * 5
     snapshot = dj_absurd.get_result(result.id)
     assert snapshot.state == "failed"
     assert snapshot.attempts == 5

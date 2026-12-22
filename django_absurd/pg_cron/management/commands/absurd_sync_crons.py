@@ -17,6 +17,7 @@ if t.TYPE_CHECKING:
 class Command(AbsurdCommand):
     help = "Reconcile pg_cron jobs for all declared SCHEDULE entries."
 
+    @t.override
     def add_arguments(self, parser: "CommandParser") -> None:
         parser.add_argument(
             "--teardown",
@@ -31,6 +32,7 @@ class Command(AbsurdCommand):
             help="Skip the teardown confirmation prompt.",
         )
 
+    @t.override
     def handle(self, *args: t.Any, **options: t.Any) -> str | None:
         backend = resolve_backend()
 

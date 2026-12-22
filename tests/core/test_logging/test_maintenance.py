@@ -19,10 +19,11 @@ def test_provisioning_logs_what_it_created(
     # database, and settings declare no drift, so nothing is created or reconciled.
     assert result.created == []
     assert result.reconciled == []
-    records = [r for r in caplog.records if r.name == "django_absurd.queues"]
-    assert len(records) == 1
-    assert records[0].levelno == logging.INFO
-    assert records[0].getMessage() == "queues provisioned: no changes"
+    assert [
+        (r.levelname, r.getMessage())
+        for r in caplog.records
+        if r.name == "django_absurd.queues"
+    ] == [("INFO", "queues provisioned: no changes")]
 
 
 def test_cleanup_logs_what_it_removed(caplog: pytest.LogCaptureFixture) -> None:
@@ -31,12 +32,16 @@ def test_cleanup_logs_what_it_removed(caplog: pytest.LogCaptureFixture) -> None:
 
     # No task or event rows exist on any declared queue in this test, so cleanup
     # reports nothing removed from any of them.
-    assert rows
-    assert all(r["tasks_deleted"] == 0 and r["events_deleted"] == 0 for r in rows)
-    records = [r for r in caplog.records if r.name == "django_absurd.cleanup"]
-    assert len(records) == 1
-    assert records[0].levelno == logging.INFO
-    assert records[0].getMessage() == "cleanup removed nothing"
+    assert rows == [
+        {"queue_name": "default", "tasks_deleted": 0, "events_deleted": 0},
+        {"queue_name": "other", "tasks_deleted": 0, "events_deleted": 0},
+        {"queue_name": "reports", "tasks_deleted": 0, "events_deleted": 0},
+    ]
+    assert [
+        (r.levelname, r.getMessage())
+        for r in caplog.records
+        if r.name == "django_absurd.cleanup"
+    ] == [("INFO", "cleanup removed nothing")]
 
 
 def test_the_worker_logs_when_it_stops(

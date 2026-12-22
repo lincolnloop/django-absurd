@@ -8,6 +8,7 @@ import typing as t
 import zoneinfo
 
 import psycopg
+import psycopg.sql
 import pytest
 import time_machine
 from django.core.exceptions import ImproperlyConfigured
@@ -372,7 +373,7 @@ def test_every_clock_entrypoint_needs_an_aware_datetime(
         )
 
         with pytest.raises(TypeError, match=NAIVE_INSTANT_MESSAGE):
-            move(bad_instant)  # type: ignore[arg-type]
+            move(bad_instant)  # ty: ignore[invalid-argument-type]
 
 
 def test_freezing_without_time_machine_installed_raises(
@@ -385,6 +386,7 @@ def test_freezing_without_time_machine_installed_raises(
     """
 
     class BlockTimeMachine(importlib.abc.MetaPathFinder):
+        @t.override
         def find_spec(
             self,
             fullname: str,
@@ -426,6 +428,7 @@ def test_freezing_a_past_instant_without_time_machine_installed_raises(
     """
 
     class BlockTimeMachine(importlib.abc.MetaPathFinder):
+        @t.override
         def find_spec(
             self,
             fullname: str,

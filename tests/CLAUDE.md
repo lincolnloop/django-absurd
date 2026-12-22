@@ -13,7 +13,7 @@ pre-commit gates), see [`../CLAUDE.md`](../CLAUDE.md).
   about what runs, and it forces rename-aliases like `make_group as make_group_task`.
 - **`from pytest_django import Settings`**, always, and annotate bare:
   `settings: Settings`. Never `pytest_django.fixtures.Settings`, quoted or otherwise — a
-  quoted one passes the test run and fails mypy, so it survives until the slow gate.
+  quoted one passes the test run and fails ty.
 - **Assert a boolean by identity: `is True` / `is False`**, never `assert x` or
   `assert not x`. Applies to every `.exists()` — `assert qs.exists() is False`, not
   `assert not qs.exists()`. Truthiness passes for the wrong object too: drop the
@@ -115,8 +115,9 @@ pre-commit gates), see [`../CLAUDE.md`](../CLAUDE.md).
       and still fails loudly if something ever does call it.
 
     - **A docstring and no body** — fine for a throwaway local stub. Also costs no
-      counted lines, but the return annotation must be `-> None` or mypy raises
-      `[empty-body]`, and an accidental call silently returns `None`.
+      counted lines, but the return annotation must be `-> None` or ty raises
+      `invalid-implicit-return-in-function-with-stub-body`, and an accidental call
+      silently returns `None`.
 
     Save real bodies for tasks a worker or the immediate backend actually executes.
     **Check across every suite before concluding a shared fixture is never invoked** —
@@ -161,12 +162,12 @@ pre-commit gates), see [`../CLAUDE.md`](../CLAUDE.md).
   never a fragment (fragments are unreadable, brittle, and a `not in id` assertion goes
   vacuous the moment that id stops existing). No helper composes the expected string —
   repeating the literal per call site is the point.
-- **Narrow `# type: ignore[...]` is expected when a test deliberately passes something
+- **Narrow `# ty: ignore[<rule>]` is expected when a test deliberately passes something
   the checker rejects** — our runtime error states are part of the public contract
   (users may not type-check at all), so they must be exercised. This is the one place
-  ignores don't need asking for; keep them narrow (specific error code) and on the
-  offending line only. `warn_unused_ignores` (on via `strict`) fails the build if the
-  error stops occurring, so a stale ignore can't hide a regressed guard.
+  ignores don't need asking for; keep them narrow (specific rule) and on the offending
+  line only. `unused-ignore-comment` fails the run if the error stops occurring, so a
+  stale ignore can't hide a regressed guard.
 - **Always alphabetize** `@pytest.mark.parametrize` values and fixture `params`.
 - **Alphabetize a test function's own fixture parameters** too (e.g.
   `def test_x(admin_user: User, client: Client)`, not `client` then `admin_user`) — no

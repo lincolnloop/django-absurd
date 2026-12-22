@@ -20,8 +20,17 @@ BACKEND = "django_absurd.backends.AbsurdBackend"
 
 
 def test_scheduledtask_registered_on_default_site() -> None:
-    registered = {m._meta.model_name for m in djadmin.site._registry}
-    assert "scheduledtask" in registered
+    assert sorted(model._meta.label for model in djadmin.site._registry) == [
+        "auth.Group",
+        "auth.User",
+        "django_absurd.Checkpoint",
+        "django_absurd.Event",
+        "django_absurd.Queue",
+        "django_absurd.Run",
+        "django_absurd.Task",
+        "django_absurd.Wait",
+        "django_absurd_pg_cron.ScheduledTask",
+    ]
 
 
 def test_staff_user_with_view_permission_sees_scheduledtask_in_index(
@@ -35,9 +44,10 @@ def test_staff_user_with_view_permission_sees_scheduledtask_in_index(
     )
     client.force_login(staff_user)
     soup = BeautifulSoup(client.get(INDEX).content, "html.parser")
-    assert (
-        soup.select_one('a[href$="/django_absurd_pg_cron/scheduledtask/"]') is not None
-    )
+    link = soup.select_one("#django_absurd_pg_cron-scheduledtask a")
+    assert link is not None
+    assert link.get_text() == "Scheduled tasks"
+    assert link.get("href") == "/admin/django_absurd_pg_cron/scheduledtask/"
 
 
 def test_custom_admin_site_registration(
@@ -50,7 +60,7 @@ def test_custom_admin_site_registration(
         }
     }
     autoregister_scheduled_task_admin()
-    assert custom_site.is_registered(ScheduledTask)
+    assert custom_site.is_registered(ScheduledTask) is True
 
 
 def test_autoregister_skips_when_enable_admin_false(
@@ -67,7 +77,7 @@ def test_autoregister_skips_when_enable_admin_false(
         }
     }
     autoregister_scheduled_task_admin()
-    assert not gated_site.is_registered(ScheduledTask)
+    assert gated_site.is_registered(ScheduledTask) is False
 
 
 def test_register_is_idempotent(
@@ -78,7 +88,7 @@ def test_register_is_idempotent(
     register_scheduled_task_admin(
         [other_site]
     )  # second call skips (already registered)
-    assert other_site.is_registered(ScheduledTask)
+    assert other_site.is_registered(ScheduledTask) is True
 
 
 def test_autoregister_skips_when_no_absurd_backend(
@@ -87,7 +97,7 @@ def test_autoregister_skips_when_no_absurd_backend(
     gated_site._registry.pop(ScheduledTask, None)
     settings.TASKS = {}
     autoregister_scheduled_task_admin()  # backend is None -> no-op, no raise
-    assert not gated_site.is_registered(ScheduledTask)
+    assert gated_site.is_registered(ScheduledTask) is False
 
 
 def test_autoregister_registers_when_enable_admin_true(
@@ -104,4 +114,4 @@ def test_autoregister_registers_when_enable_admin_true(
         }
     }
     autoregister_scheduled_task_admin()
-    assert other_site.is_registered(ScheduledTask)
+    assert other_site.is_registered(ScheduledTask) is True

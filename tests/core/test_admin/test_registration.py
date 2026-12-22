@@ -19,14 +19,24 @@ def test_login_page_renders(client: Client) -> None:
 
 
 def test_six_entries_registered_on_default_site() -> None:
-    registered = {m._meta.model_name for m in djadmin.site._registry}
-    assert {"task", "run", "checkpoint", "event", "wait", "queue"} <= registered
+    assert sorted(m._meta.label for m in djadmin.site._registry) == [
+        "auth.Group",
+        "auth.User",
+        "django_absurd.Checkpoint",
+        "django_absurd.Event",
+        "django_absurd.Queue",
+        "django_absurd.Run",
+        "django_absurd.Task",
+        "django_absurd.Wait",
+    ]
 
 
 def test_staff_user_sees_entries_in_index(client: Client, staff_user: User) -> None:
     client.force_login(staff_user)
     soup = parse_html(client.get(INDEX))
-    assert soup.select_one('a[href$="/django_absurd/task/"]') is not None
+    link = soup.select_one('a[href$="/django_absurd/task/"]')
+    assert link is not None
+    assert link.get_text(strip=True) == "Tasks"
 
 
 @override_settings(
@@ -40,7 +50,14 @@ def test_staff_user_sees_entries_in_index(client: Client, staff_user: User) -> N
 )
 def test_custom_site_registration() -> None:
     autoregister_admin()
-    assert any(m._meta.model_name == "task" for m in custom_site._registry)
+    assert sorted(m._meta.label for m in custom_site._registry) == [
+        "django_absurd.Checkpoint",
+        "django_absurd.Event",
+        "django_absurd.Queue",
+        "django_absurd.Run",
+        "django_absurd.Task",
+        "django_absurd.Wait",
+    ]
 
 
 @override_settings(
@@ -60,7 +77,14 @@ def test_custom_site_registration() -> None:
 )
 def test_bad_admin_site_entries_are_skipped() -> None:
     autoregister_admin()
-    assert any(m._meta.model_name == "task" for m in other_site._registry)
+    assert sorted(m._meta.label for m in other_site._registry) == [
+        "django_absurd.Checkpoint",
+        "django_absurd.Event",
+        "django_absurd.Queue",
+        "django_absurd.Run",
+        "django_absurd.Task",
+        "django_absurd.Wait",
+    ]
 
 
 @override_settings(
@@ -77,7 +101,7 @@ def test_bad_admin_site_entries_are_skipped() -> None:
 )
 def test_admin_disabled_skips_registration() -> None:
     autoregister_admin()
-    assert not any(m._meta.app_label == "django_absurd" for m in gated_site._registry)
+    assert sorted(m._meta.label for m in gated_site._registry) == []
     # flipping the switch on the same site registers — proves the gate, not emptiness
     enabled = {
         "default": {
@@ -91,7 +115,14 @@ def test_admin_disabled_skips_registration() -> None:
     }
     with override_settings(TASKS=enabled):
         autoregister_admin()
-    assert any(m._meta.model_name == "task" for m in gated_site._registry)
+    assert sorted(m._meta.label for m in gated_site._registry) == [
+        "django_absurd.Checkpoint",
+        "django_absurd.Event",
+        "django_absurd.Queue",
+        "django_absurd.Run",
+        "django_absurd.Task",
+        "django_absurd.Wait",
+    ]
 
 
 @override_settings(
@@ -107,5 +138,19 @@ def test_admin_disabled_skips_registration() -> None:
 )
 def test_admin_site_tuple_registers_on_all_sites() -> None:
     autoregister_admin()
-    assert any(m._meta.model_name == "task" for m in custom_site._registry)
-    assert any(m._meta.model_name == "task" for m in other_site._registry)
+    assert sorted(m._meta.label for m in custom_site._registry) == [
+        "django_absurd.Checkpoint",
+        "django_absurd.Event",
+        "django_absurd.Queue",
+        "django_absurd.Run",
+        "django_absurd.Task",
+        "django_absurd.Wait",
+    ]
+    assert sorted(m._meta.label for m in other_site._registry) == [
+        "django_absurd.Checkpoint",
+        "django_absurd.Event",
+        "django_absurd.Queue",
+        "django_absurd.Run",
+        "django_absurd.Task",
+        "django_absurd.Wait",
+    ]

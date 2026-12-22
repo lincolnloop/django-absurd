@@ -79,8 +79,8 @@ class DrainedRun:
     ``await_event`` waiter) keeps its earlier ``sleeping`` appearance honest instead
     of it being overwritten by the same run's later ``completed`` one.
 
-    ``run_id``/``task_id`` are ``uuid.UUID`` at runtime even though the SDK's
-    ``ClaimedTask`` stub types them ``str`` — psycopg deserializes the uuid columns.
+    ``run_id``/``task_id`` are coerced to ``uuid.UUID``: the SDK's ``ClaimedTask`` stub
+    types them ``str``, while psycopg deserializes the uuid columns.
     """
 
     run_id: uuid.UUID
@@ -115,7 +115,9 @@ class LazyTaskRegistry(dict[str, dict[str, t.Any]]):
     def get(self, name: str, default: dict[str, t.Any], /) -> dict[str, t.Any]: ...
     @t.overload
     def get(self, name: str, default: D, /) -> dict[str, t.Any] | D: ...
-    def get(
+    # Registry keys are always task-name strings, narrower than `dict.get`'s `object`.
+    @t.override
+    def get(  # ty: ignore[incompatible-method-override]
         self, name: str, default: dict[str, t.Any] | D | None = None
     ) -> dict[str, t.Any] | D | None:
         if name not in self:
@@ -373,8 +375,8 @@ async def execute_claimed_run(
     await client._execute_task(claimed, claim_timeout)  # noqa: SLF001 -- SDK exposes no public counted dispatch; mirrors work_batch
     state, result, failure = await fetch_run_outcome(database, queue, claimed["run_id"])
     return DrainedRun(
-        run_id=t.cast("uuid.UUID", claimed["run_id"]),
-        task_id=t.cast("uuid.UUID", claimed["task_id"]),
+        run_id=uuid.UUID(str(claimed["run_id"])),
+        task_id=uuid.UUID(str(claimed["task_id"])),
         task_name=claimed["task_name"],
         params=claimed["params"],
         attempt=claimed["attempt"],
@@ -459,21 +461,19 @@ def build_handler(
         )
         dispatch.send_task_signal(task_started, type(backend), task_result)
         try:
-            if task.takes_context:
-                ctx_: TaskContext[t.Any, t.Any] = TaskContext(task_result=task_result)
+            call_args = (
+                [TaskContext(task_result=task_result), *args]
+                if task.takes_context
+                else args
+            )
             if inspect.iscoroutinefunction(task.func):
-                if task.takes_context:
-                    result = t.cast("JsonValue", await task.func(ctx_, *args, **kwargs))
-                else:
-                    result = t.cast("JsonValue", await task.func(*args, **kwargs))
+                result = t.cast("JsonValue", await task.func(*call_args, **kwargs))
             else:
 
                 def call_sync() -> JsonValue:
                     close_old_connections()
                     try:
-                        if task.takes_context:
-                            return t.cast("JsonValue", task.func(ctx_, *args, **kwargs))
-                        return t.cast("JsonValue", task.func(*args, **kwargs))
+                        return t.cast("JsonValue", task.func(*call_args, **kwargs))
                     finally:
                         close_old_connections()
 

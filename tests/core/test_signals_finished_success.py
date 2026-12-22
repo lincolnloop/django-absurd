@@ -1,3 +1,4 @@
+import datetime as dt
 import logging
 
 import pytest
@@ -23,7 +24,7 @@ def test_finished_reports_success_and_the_return_value(
     caplog.set_level(logging.DEBUG, logger="django.tasks")
     with (
         utils.connect_receiver(task_finished, receiver, sender=AbsurdBackend),
-        dj_absurd.freeze_time(),
+        dj_absurd.freeze_time(dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)),
     ):
         result = tasks.add.enqueue(1, 2)
         dj_absurd.drain()
@@ -31,7 +32,7 @@ def test_finished_reports_success_and_the_return_value(
     assert [r.id for r in receiver.results] == [result.id]
     sent = receiver.results[0]
     assert sent.status == TaskResultStatus.SUCCESSFUL
-    assert sent.finished_at is not None
+    assert sent.finished_at == dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)
     # An unset _return_value reads as None here — silently wrong rather than raising.
     assert sent.return_value == 3
     assert task_backends["default"].get_result(result.id).return_value == 3

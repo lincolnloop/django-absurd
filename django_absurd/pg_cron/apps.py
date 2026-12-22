@@ -28,6 +28,7 @@ class PgCronConfig(AppConfig):
     label = "django_absurd_pg_cron"
     verbose_name = "Absurd Cron"
 
+    @t.override
     def ready(self) -> None:
         for db_alias, db_config in settings.DATABASES.items():
             # str(): django-stubs types NAME as Collection[str], not str.

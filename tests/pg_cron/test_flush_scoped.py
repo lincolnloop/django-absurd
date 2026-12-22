@@ -26,10 +26,11 @@ def test_flush_only_removes_this_database_jobs(settings: Settings) -> None:
         active=True,
     )
     utils.schedule_control_job_in_other_database("other_db_name")
+    mine = catalog.build_jobname(live_db, Source.SETTINGS, "mine")
+    assert utils.fetch_cron_job(mine) == (live_db, True)
     try:
         flush_absurd_state()
 
-        mine = catalog.build_jobname(live_db, Source.SETTINGS, "mine")
         assert utils.fetch_cron_job(mine) is None
         assert utils.is_control_job_present("other_db_name") is True
     finally:
@@ -53,7 +54,21 @@ def test_flush_command_removes_owned_pg_cron_jobs_and_rows(
     )
     call_command("absurd_sync_crons")
     call_command("absurd_sync_queues")
-    assert utils.fetch_managed_jobs(utils.fetch_live_database()) != []
+    live_db = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.ADMIN, "admin-job"),
+            "0 4 * * *",
+            "select public.django_absurd_run_scheduled('a', 'admin-job')",
+            True,
+        ),
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "nightly"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'nightly')",
+            True,
+        ),
+    ]
     capsys.readouterr()  # discard sync output
 
     with answer("yes\n"):
@@ -69,7 +84,7 @@ def test_flush_command_removes_owned_pg_cron_jobs_and_rows(
         "Re-provision with: manage.py absurd_sync_queues,"
         " manage.py absurd_sync_crons\n"
     )
-    assert utils.fetch_managed_jobs(utils.fetch_live_database()) == []
+    assert utils.fetch_managed_jobs(live_db) == []
     assert ScheduledTask.objects.exists() is False
 
 
@@ -83,6 +98,15 @@ def test_flush_command_clears_pg_cron_state_with_no_queues_provisioned(
     )
     call_command("absurd_sync_crons")
     assert list_provisioned_queues() == []
+    live_db = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "nightly"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'nightly')",
+            True,
+        )
+    ]
     capsys.readouterr()  # discard sync output
 
     with answer("yes\n"):
@@ -96,4 +120,4 @@ def test_flush_command_clears_pg_cron_state_with_no_queues_provisioned(
         "Re-provision with: manage.py absurd_sync_queues,"
         " manage.py absurd_sync_crons\n"
     )
-    assert utils.fetch_managed_jobs(utils.fetch_live_database()) == []
+    assert utils.fetch_managed_jobs(live_db) == []

@@ -253,14 +253,16 @@ def test_a_run_that_died_still_records_the_ceiling_its_stages_were_read_against(
     result = utils.read_stage(tmp_path, "producer_ceiling")
     assert {
         "exit_code": exit_info.value.code,
-        "kept_its_measurements": len(result["measurements"]),
+        "kept_its_measurements": [
+            entry["spec"]["name"] for entry in result["measurements"]
+        ],
         "closing_probe_measured": result["commit_ceiling_durable_after"]["valid"],
         "wrote_the_stage_that_never_ran": (
             tmp_path / "stage_latency_under_load.json"
         ).exists(),
     } == {
         "exit_code": 1,
-        "kept_its_measurements": 3,
+        "kept_its_measurements": ["single", "threaded", "atomic"],
         "closing_probe_measured": True,
         "wrote_the_stage_that_never_ran": False,
     }
@@ -1034,13 +1036,11 @@ def test_refuses_a_size_that_leaves_a_stage_nothing_to_measure(
     with pytest.raises(SystemExit) as exit_info:
         stages.main(["process_scaling", flag, value, "--results-dir", str(tmp_path)])
 
-    assert (exit_info.value.code, capsys.readouterr().err) == (
-        1,
-        (
-            f"{flag} {value} is below {floor}, which leaves a stage nothing to "
-            "measure — no worker to spawn, no task to drain, or no window to divide "
-            "by. Every number it recorded would describe work that never happened.\n"
-        ),
+    assert exit_info.value.code == 1
+    assert capsys.readouterr().err == (
+        f"{flag} {value} is below {floor}, which leaves a stage nothing to "
+        "measure — no worker to spawn, no task to drain, or no window to divide "
+        "by. Every number it recorded would describe work that never happened.\n"
     )
 
 
@@ -1061,13 +1061,11 @@ def test_refuses_to_measure_while_debug_is_on(
     with pytest.raises(SystemExit) as exit_info:
         stages.main(["process_scaling", "--results-dir", str(tmp_path)])
 
-    assert (exit_info.value.code, capsys.readouterr().err) == (
-        1,
-        (
-            "DEBUG is on, so every query would run through Django's debug cursor and "
-            "no rate measured under it compares with one measured without it. Unset "
-            "DEBUG — it is there to serve the seeded admin, not to measure.\n"
-        ),
+    assert exit_info.value.code == 1
+    assert capsys.readouterr().err == (
+        "DEBUG is on, so every query would run through Django's debug cursor and "
+        "no rate measured under it compares with one measured without it. Unset "
+        "DEBUG — it is there to serve the seeded admin, not to measure.\n"
     )
 
 
@@ -1493,13 +1491,11 @@ def test_refuses_a_stage_whose_prerequisite_was_never_run(
     with pytest.raises(SystemExit) as exit_info:
         stages.main(["checkpoint_cost", "--results-dir", str(tmp_path)])
 
-    assert (exit_info.value.code, capsys.readouterr().err) == (
-        1,
-        (
-            f"{tmp_path / 'stage_worker_knobs.json'} is missing, and this stage is "
-            "calibrated from it. Run `python -m stages worker_knobs` "
-            "first.\n"
-        ),
+    assert exit_info.value.code == 1
+    assert capsys.readouterr().err == (
+        f"{tmp_path / 'stage_worker_knobs.json'} is missing, and this stage is "
+        "calibrated from it. Run `python -m stages worker_knobs` "
+        "first.\n"
     )
 
 

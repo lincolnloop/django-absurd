@@ -374,7 +374,11 @@ def test_a_deferred_task_routed_off_its_own_queue_lands_where_it_was_sent(
 
         frozen_time.shift(dt.timedelta(hours=1))
         ran = dj_absurd.drain("other")
-        assert ("tests.tasks.add", 3) in [(run.task_name, run.result) for run in ran]
+        assert [(run.task_name, run.state) for run in ran] == [
+            ("tests.tasks.add:run_after", "completed"),
+            ("tests.tasks.add", "completed"),
+        ]
+        assert [run.result for run in ran] == [f"other:{ran[1].task_id}", 3]
 
 
 def test_a_deferred_name_sleeps_then_enqueues_its_target(
@@ -402,8 +406,10 @@ def test_a_deferred_name_sleeps_then_enqueues_its_target(
 
         frozen_time.shift(dt.timedelta(hours=1))
         ran = [(run.task_name, run.state) for run in dj_absurd.drain()]
-        assert ("tests.tasks.add:run_after", "completed") in ran
-        assert ("tests.tasks.add", "completed") in ran
+        assert ran == [
+            ("tests.tasks.add:run_after", "completed"),
+            ("tests.tasks.add", "completed"),
+        ]
 
 
 def test_deferred_enqueues_sharing_an_idempotency_key_collapse_to_one_wrapper(

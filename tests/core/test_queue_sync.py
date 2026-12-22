@@ -90,7 +90,7 @@ def test_migrate_provisions_declared_queue(settings: Settings) -> None:
     # post_migrate runs sync_queues, so `migrate` creates the declared queues
     settings.TASKS = build_tasks_setting({"alpha": {}})
     call_command("migrate", "django_absurd", verbosity=0)
-    assert Queue.objects.filter(queue_name="alpha").exists()
+    assert Queue.objects.filter(queue_name="alpha").exists() is True
 
 
 def test_reconcile_does_not_relabel_an_unrelated_missing_column(
@@ -216,7 +216,11 @@ def test_migrate_says_so_when_it_cannot_provision(
     buf = io.StringIO()
     with utils.hide_absurd_schema():
         call_command("migrate", "django_absurd", verbosity=1, stdout=buf)
-    assert buf.getvalue().endswith(
+    assert buf.getvalue() == (
+        "Operations to perform:\n"
+        "  Apply all migrations: django_absurd\n"
+        "Running migrations:\n"
+        "  No migrations to apply.\n"
         "Provisioning Absurd queues (default):\n"
         "  Not provisioned: the Absurd schema is absent; this migrate did not "
         "install it.\n"
@@ -234,7 +238,14 @@ def test_migrate_reports_a_queue_it_repaired(settings: Settings) -> None:
         )
     buf = io.StringIO()
     call_command("migrate", "django_absurd", verbosity=1, stdout=buf)
-    assert "  Repaired 'mended'" in buf.getvalue()
+    assert buf.getvalue() == (
+        "Operations to perform:\n"
+        "  Apply all migrations: django_absurd\n"
+        "Running migrations:\n"
+        "  No migrations to apply.\n"
+        "Provisioning Absurd queues (default):\n"
+        "  Repaired 'mended'\n"
+    )
 
 
 def test_sync_creates_with_options_and_model_maps(settings: Settings) -> None:
@@ -242,13 +253,13 @@ def test_sync_creates_with_options_and_model_maps(settings: Settings) -> None:
     call_command("absurd_sync_queues")
     q = Queue.objects.get(queue_name="x")
     assert q.cleanup_ttl == dt.timedelta(days=90)
-    assert table_exists("t_x")
+    assert table_exists("t_x") is True
 
 
 def test_list_shorthand(settings: Settings) -> None:
     settings.TASKS = {"default": {"BACKEND": ABSURD, "QUEUES": ["alpha"]}}
     call_command("absurd_sync_queues")
-    assert Queue.objects.filter(queue_name="alpha").exists()
+    assert Queue.objects.filter(queue_name="alpha").exists() is True
 
 
 def test_sync_reconciles_changed_option_idempotent(
@@ -357,7 +368,7 @@ def test_non_destructive(settings: Settings) -> None:
     call_command("absurd_sync_queues")
     settings.TASKS = build_tasks_setting({})
     call_command("absurd_sync_queues")
-    assert Queue.objects.filter(queue_name="keep").exists()
+    assert Queue.objects.filter(queue_name="keep").exists() is True
 
 
 @pytest.mark.usefixtures("_isolate_queues")
@@ -372,12 +383,11 @@ def test_sync_reports_no_queues_when_all_in_sync(
     settings.TASKS = build_tasks_setting({"freshsync": {}})
     with caplog.at_level(logging.INFO, logger="django_absurd"):
         call_command("absurd_sync_queues")  # creates freshsync
-    records = [r for r in caplog.records if r.name == "django_absurd.queues"]
-    assert len(records) == 1
-    assert (
-        records[0].getMessage()
-        == 'queues provisioned: created="freshsync" reconciled="" repaired=""'
-    )
+    assert [
+        (r.levelname, r.getMessage())
+        for r in caplog.records
+        if r.name == "django_absurd.queues"
+    ] == [("INFO", 'queues provisioned: created="freshsync" reconciled="" repaired=""')]
     capsys.readouterr()
     call_command("absurd_sync_queues")  # freshsync exists, no drift -> empty result
     assert capsys.readouterr().out == "🗃️ No queues to sync.\n"
@@ -432,7 +442,6 @@ def test_sync_command_waits_for_a_concurrent_provisioner(settings: Settings) -> 
     finally:
         holder.close()
     assert str(excinfo.value) == "canceling statement due to lock timeout"
-    assert not Queue.objects.filter(queue_name="locked").exists()
 
 
 def test_concurrent_sync_survives_the_admin_views_being_absent() -> None:

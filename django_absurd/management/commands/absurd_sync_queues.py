@@ -17,6 +17,7 @@ NOT_IN_SYNC = "Queues are not in sync. Run: manage.py absurd_sync_queues"
 class Command(AbsurdCommand):
     help = "Create and reconcile queues declared on each Absurd task backend."
 
+    @t.override
     def add_arguments(self, parser: "CommandParser") -> None:
         parser.add_argument(
             "--check",
@@ -27,6 +28,7 @@ class Command(AbsurdCommand):
             ),
         )
 
+    @t.override
     def handle(self, *args: t.Any, **options: t.Any) -> None:
         backends = get_absurd_backends()
         if not backends:

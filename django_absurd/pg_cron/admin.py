@@ -60,6 +60,7 @@ class ScheduledTaskForm(_ScheduledTaskFormBase):
         if self.instance.pk is None:
             self.instance.source = ScheduledTask.Source.ADMIN
 
+    @t.override
     def validate_unique(self) -> None:
         try:
             self.instance.validate_unique()
@@ -83,8 +84,9 @@ class ScheduledTaskCreateForm(ScheduledTaskForm):
         # The create step collects only identity + cron; every spawn column is
         # resolved from the task's decorators in clean(), and the row is created
         # disabled so the user reviews it on the change page before activating.
-        fields = ("name", "task", "cron")  # type: ignore[assignment]
+        fields = ("name", "task", "cron")
 
+    @t.override
     def clean(self) -> dict[str, t.Any]:
         # Resolve every spawn column from the task's decorators and create the row
         # disabled for review on the change page. validate_task_path normally runs in
@@ -100,17 +102,25 @@ class ScheduledTaskCreateForm(ScheduledTaskForm):
         cleaned = super().clean() or {}
         self.instance.enabled = False
         backend = get_absurd_backend()
-        if "task" in cleaned and backend is not None:
-            task_path = cleaned["task"]
-            try:
-                validate_task_path(task_path)
-            except ValidationError as exc:
-                self.add_error("task", exc)
+        if "task" in cleaned:
+            if backend is None:
+                # queue isn't a field here, so Django skips its blank check, and with
+                # no backend nothing resolves one.
+                self.add_error(None, "This field cannot be blank.")
             else:
-                for field, value in build_scheduled_fields(backend, task_path).items():
-                    setattr(self.instance, field, value)
+                task_path = cleaned["task"]
+                try:
+                    validate_task_path(task_path)
+                except ValidationError as exc:
+                    self.add_error("task", exc)
+                else:
+                    for field, value in build_scheduled_fields(
+                        backend, task_path
+                    ).items():
+                        setattr(self.instance, field, value)
         return cleaned
 
+    @t.override
     def add_error(self, field: str | None, error: t.Any) -> None:
         # The resolved spawn columns (queue, retry_kind, ...) aren't fields on this
         # 4-field create form, so a model-validation error keyed to one of them (e.g. a
@@ -177,6 +187,7 @@ class ScheduledTaskAdmin(_ScheduledTaskAdminBase):
         ("Audit", {"fields": ("created_at", "updated_at")}),
     )
 
+    @t.override
     def get_form(
         self,
         request: "HttpRequest",
@@ -188,6 +199,7 @@ class ScheduledTaskAdmin(_ScheduledTaskAdminBase):
             kwargs["form"] = ScheduledTaskCreateForm
         return super().get_form(request, obj, change=change, **kwargs)
 
+    @t.override
     def get_fieldsets(
         self, request: "HttpRequest", obj: ScheduledTask | None = None
     ) -> "_FieldsetSpec":
@@ -195,6 +207,7 @@ class ScheduledTaskAdmin(_ScheduledTaskAdminBase):
             return self.add_fieldsets
         return super().get_fieldsets(request, obj)
 
+    @t.override
     def response_add(
         self,
         request: "HttpRequest",
@@ -205,10 +218,13 @@ class ScheduledTaskAdmin(_ScheduledTaskAdminBase):
         # activates it, rather than dropping back to the changelist — except when
         # "Save and add another" was pressed or we're in a popup.
         if "_addanother" not in request.POST and IS_POPUP_VAR not in request.POST:
-            request.POST = request.POST.copy()  # type: ignore[assignment]  # QueryDict.copy() returns mutable QueryDict; HttpRequest.POST is typed as _ImmutableQueryDict
-            request.POST["_continue"] = 1  # type: ignore[misc, assignment]  # QueryDict accepts int values at runtime
+            post = request.POST.copy()
+            post["_continue"] = "1"
+            # django-stubs types `HttpRequest.POST` as an immutable `QueryDict` subtype.
+            request.POST = post  # ty: ignore[invalid-assignment]
         return super().response_add(request, obj, post_url_continue)
 
+    @t.override
     def has_change_permission(
         self, request: "HttpRequest", obj: ScheduledTask | None = None
     ) -> bool:
@@ -218,6 +234,7 @@ class ScheduledTaskAdmin(_ScheduledTaskAdminBase):
             obj is None or obj.source == ScheduledTask.Source.ADMIN
         )
 
+    @t.override
     def has_delete_permission(
         self, request: "HttpRequest", obj: ScheduledTask | None = None
     ) -> bool:
@@ -225,6 +242,7 @@ class ScheduledTaskAdmin(_ScheduledTaskAdminBase):
             obj is None or obj.source == ScheduledTask.Source.ADMIN
         )
 
+    @t.override
     def get_readonly_fields(
         self, request: "HttpRequest", obj: ScheduledTask | None = None
     ) -> tuple[str, ...]:

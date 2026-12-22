@@ -17,7 +17,7 @@ def test_started_fires_once_per_successful_run(dj_absurd: AbsurdTestRuntime) -> 
     receiver = utils.RecordingReceiver()
     with (
         utils.connect_receiver(task_started, receiver, sender=AbsurdBackend),
-        dj_absurd.freeze_time(),
+        dj_absurd.freeze_time(dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)),
     ):
         result = tasks.add.enqueue(1, 2)
         dj_absurd.drain()
@@ -27,7 +27,7 @@ def test_started_fires_once_per_successful_run(dj_absurd: AbsurdTestRuntime) -> 
     # lifecycle, so by now that object reports the task's final status instead.
     assert receiver.statuses == [TaskResultStatus.RUNNING]
     assert receiver.results[0].attempts == 1
-    assert receiver.results[0].started_at is not None
+    assert receiver.results[0].started_at == dt.datetime(2026, 3, 1, 12, tzinfo=dt.UTC)
     # One handler entry IS one attempt, so the two instants are the same one.
     assert receiver.results[0].last_attempted_at == receiver.results[0].started_at
     assert receiver.results[0].enqueued_at is None
@@ -44,12 +44,12 @@ def test_started_fires_per_handler_entry_across_a_sleep(
     ):
         result = tasks.sleep_a_week.enqueue()
         dj_absurd.drain()  # entry 1: suspends on the durable sleep
-        assert len(receiver.results) == 1
+        assert [r.id for r in receiver.results] == [result.id]
 
         frozen_time.shift(dt.timedelta(days=8))
         dj_absurd.drain()  # entry 2: replays and finishes
 
-    assert len(receiver.results) == 2
+    assert [r.id for r in receiver.results] == [result.id, result.id]
     # One attempt, two entries: the run is rescheduled, never re-created.
     assert [r.attempts for r in receiver.results] == [1, 1]
     assert dj_absurd.get_result(result.id).state == "completed"
@@ -84,12 +84,13 @@ def test_a_raising_receiver_does_not_fail_the_task(
         dj_absurd.drain()
 
     assert dj_absurd.get_result(result.id).state == "completed"
-    contained = [
-        r
+    assert [
+        (r.levelname, r.getMessage())
         for r in caplog.records
-        if r.name == "django_absurd.dispatch" and r.levelno >= logging.ERROR
+        if r.name == "django_absurd.dispatch"
+    ] == [
+        (
+            "ERROR",
+            f'task_started receiver failed for task result id="{result.id}"',
+        )
     ]
-    assert len(contained) == 1
-    assert contained[0].getMessage() == (
-        f'task_started receiver failed for task result id="{result.id}"'
-    )

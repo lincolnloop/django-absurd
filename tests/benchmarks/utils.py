@@ -49,7 +49,7 @@ def read_stage(results_dir: pathlib.Path, stage: str) -> dict[str, t.Any]:
 
 
 @contextlib.contextmanager
-def hold_the_commit_probe_table() -> t.Iterator[None]:
+def hold_the_commit_probe_table() -> t.Generator[None, None, None]:
     """Occupy the table name the commit-ceiling probe creates, so the probe refuses.
 
     The probe writes, so every way it can fail on a real server — no CREATE right, a
@@ -68,7 +68,7 @@ def hold_the_commit_probe_table() -> t.Iterator[None]:
 
 
 @contextlib.contextmanager
-def stall_the_commit_probe() -> t.Iterator[None]:
+def stall_the_commit_probe() -> t.Generator[None, None, None]:
     """Make the commit-ceiling probe wait on the server until something interrupts it.
 
     A `create table` of the same name, left uncommitted on a session of its own, parks
@@ -87,7 +87,7 @@ def stall_the_commit_probe() -> t.Iterator[None]:
 
 
 @contextlib.contextmanager
-def hold_the_statement_stats_name() -> t.Iterator[None]:
+def hold_the_statement_stats_name() -> t.Generator[None, None, None]:
     """Occupy the view name the statement-stats extension installs, so it refuses.
 
     `create extension` builds a view named after the extension, so a relation already
@@ -111,7 +111,7 @@ def hold_the_statement_stats_name() -> t.Iterator[None]:
 
 
 @contextlib.contextmanager
-def nap_the_wall_clock() -> t.Iterator[None]:
+def nap_the_wall_clock() -> t.Generator[None, None, None]:
     """Run the body on a host whose WALL clock keeps outrunning its monotonic one.
 
     That disagreement is the only input the harness's
@@ -205,7 +205,7 @@ def fail_on_its_only_attempt() -> t.Never:
 
 
 @contextlib.contextmanager
-def interrupt_after(seconds: float) -> t.Iterator[None]:
+def interrupt_after(seconds: float) -> t.Generator[None, None, None]:
     """Interrupt this thread mid-body with a real signal, the way a timeout alarm does.
 
     A test cannot ask psycopg to abandon a wait; the only thing that does is a signal

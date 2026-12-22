@@ -67,4 +67,4 @@ def test_the_field_is_read_only() -> None:
         dataclasses.FrozenInstanceError,
         match="cannot assign to field 'absurd_params'",
     ):
-        tasks.add.absurd_params = {"max_attempts": 1}  # type: ignore[misc]
+        tasks.add.absurd_params = {"max_attempts": 1}  # ty: ignore[invalid-assignment]

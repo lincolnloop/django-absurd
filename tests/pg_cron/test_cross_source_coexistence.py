@@ -28,14 +28,20 @@ def test_settings_and_admin_schedule_may_share_a_name(
         cron="0 3 * * *",
     )
     live_db = utils.fetch_live_database()
-    assert (
-        utils.fetch_cron_job(catalog.build_jobname(live_db, Source.SETTINGS, "nightly"))
-        is not None
-    )
-    assert (
-        utils.fetch_cron_job(catalog.build_jobname(live_db, Source.ADMIN, "nightly"))
-        is not None
-    )
+    assert utils.fetch_managed_jobs(live_db) == [
+        (
+            catalog.build_jobname(live_db, Source.ADMIN, "nightly"),
+            "0 3 * * *",
+            "select public.django_absurd_run_scheduled('a', 'nightly')",
+            True,
+        ),
+        (
+            catalog.build_jobname(live_db, Source.SETTINGS, "nightly"),
+            "0 2 * * *",
+            "select public.django_absurd_run_scheduled('s', 'nightly')",
+            True,
+        ),
+    ]
 
 
 def test_revalidating_a_saved_admin_schedule_does_not_self_clash(

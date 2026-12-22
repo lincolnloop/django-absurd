@@ -60,10 +60,12 @@ class AbsurdTask(TaskBase):
 
     absurd_params: SpawnKwargs | None = None
 
+    @t.override
     def enqueue(self, *args: t.Any, **kwargs: t.Any) -> "TaskResult[t.Any, t.Any]":
         warn_if_params_are_inert(self)
         return super().enqueue(*args, **kwargs)
 
+    @t.override
     async def aenqueue(
         self, *args: t.Any, **kwargs: t.Any
     ) -> "TaskResult[t.Any, t.Any]":

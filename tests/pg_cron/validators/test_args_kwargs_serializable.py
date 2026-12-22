@@ -10,7 +10,7 @@ from tests.pg_cron.validators.utils import ValidateSubject
 @pytest.mark.parametrize(
     ("field", "message", "value"),
     [
-        ("args", "args is not JSON-serializable.", {1, 2}),
+        ("args", "args is not JSON-serializable.", [{1, 2}]),
         ("kwargs", "kwargs is not JSON-serializable.", {"a": {1, 2}}),
     ],
 )
@@ -21,5 +21,4 @@ def test_non_json_rejected(
     value: t.Any,
 ) -> None:
     result = validate_check_and_model(**{field: value})
-    assert result
-    assert message in result
+    assert result == [message]

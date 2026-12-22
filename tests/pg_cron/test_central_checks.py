@@ -2,7 +2,6 @@
 
 import pytest
 from django.core.checks import Tags
-from django.core.checks.registry import registry
 from django.core.management import call_command
 from django.core.management.base import SystemCheckError
 from pytest_django import Settings
@@ -35,24 +34,31 @@ def test_composition_check_rejects_sync_on_test_db_without_opt_in(
 
 
 def test_composition_check_passes_with_both_opted_in(
+    capsys: pytest.CaptureFixture[str],
     settings: Settings,
 ) -> None:
     settings.TASKS = utils.build_pg_cron_tasks({}, pg_cron_on_test_db=True)
     settings.TASKS["default"]["OPTIONS"]["SYNC_SCHEDULES_ON_TEST_DB"] = True
     call_command("check", "django_absurd")
+    assert capsys.readouterr().out == (
+        "System check identified no issues (0 silenced).\n"
+    )
 
 
 def test_composition_check_passes_with_sync_off(
+    capsys: pytest.CaptureFixture[str],
     settings: Settings,
 ) -> None:
     settings.TASKS = utils.build_pg_cron_tasks({}, pg_cron_on_test_db=False)
     settings.TASKS["default"]["OPTIONS"]["SYNC_SCHEDULES_ON_TEST_DB"] = False
     call_command("check", "django_absurd")
+    assert capsys.readouterr().out == (
+        "System check identified no issues (0 silenced).\n"
+    )
 
 
-def test_central_extension_check_registered_under_database_tag() -> None:
-    assert checks.check_pg_cron_central_extension in registry.registered_checks
-    assert Tags.database in checks.check_pg_cron_central_extension.tags
+def test_central_extension_check_is_tagged_database() -> None:
+    assert checks.check_pg_cron_central_extension.tags == ("absurd", Tags.database)
 
 
 def test_central_extension_check_stays_inert_without_the_test_db_opt_in(

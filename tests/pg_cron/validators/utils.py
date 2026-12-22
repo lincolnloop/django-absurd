@@ -1,7 +1,9 @@
 """Subject adapters for the validator tests: run a case through a real enforcing
-entrypoint and return the emitted error text (or None)."""
+entrypoint and return the error messages it emitted, sorted (empty when it
+validates)."""
 
 import json
+import re
 import typing as t
 
 import pytest
@@ -15,14 +17,15 @@ from django.urls import reverse
 from pytest_django import Settings
 
 from django_absurd.pg_cron.models import ScheduledTask
+from tests.pg_cron import utils
 
 
 class ValidateSubject(t.Protocol):
     """A validator-test subject: run field overrides through a real enforcing
-    entrypoint (system check / model full_clean / admin POST) and return the emitted
-    error text, or None when it validates."""
+    entrypoint (system check / model full_clean / admin POST) and return the error
+    messages it emitted, sorted; empty when it validates."""
 
-    def __call__(self, **kwargs: t.Any) -> str | None: ...
+    def __call__(self, **kwargs: t.Any) -> list[str]: ...
 
 
 def get_change_url(pk: int) -> str:
@@ -30,6 +33,10 @@ def get_change_url(pk: int) -> str:
 
 
 BACKEND = "django_absurd.backends.AbsurdBackend"
+# The check prefixes each schedule message with its entry; the rule's own text follows.
+SCHEDULE_ENTRY_PREFIX = re.compile(
+    r"^\?: \(absurd\.E007\) django-absurd: invalid SCHEDULE entry\. Schedule '[^']*': "
+)
 QUEUES: dict[str, CreateQueueOptions] = {
     "default": {},
     "other": {},
@@ -66,22 +73,22 @@ def configure_pg_cron_backend(
     }
 
 
-def clean_scheduled_task(**kwargs: t.Any) -> str | None:
-    """Run ScheduledTask.full_clean() over the baseline + overrides. Return joined
-    error text or None. Does NOT configure settings — callers needing a specific
-    TASKS layout (e.g. a non-pg_cron backend) set it first."""
+def clean_scheduled_task(**kwargs: t.Any) -> list[str]:
+    """Run ScheduledTask.full_clean() over the baseline + overrides. Return its
+    messages, sorted. Does NOT configure settings — callers needing a specific TASKS
+    layout (e.g. a non-pg_cron backend) set it first."""
     try:
         ScheduledTask(**{**VALID, **kwargs}).full_clean()
     except ValidationError as exc:
-        return " ".join(m for msgs in exc.message_dict.values() for m in msgs)
-    return None
+        return sorted(exc.messages)
+    return []
 
 
 def validate_from_model(
     settings: Settings,
     **kwargs: t.Any,
-) -> str | None:
-    """Subject: ScheduledTask.full_clean(). Return joined error text or None."""
+) -> list[str]:
+    """Subject: ScheduledTask.full_clean()."""
     configure_pg_cron_backend(settings)
     return clean_scheduled_task(**kwargs)
 
@@ -90,9 +97,9 @@ def validate_from_system_check(
     settings: Settings,
     capsys: pytest.CaptureFixture[str],
     **kwargs: t.Any,
-) -> str | None:
-    """Subject: the system check over a pg_cron SCHEDULE. Return captured text or
-    None."""
+) -> list[str]:
+    """Subject: the system check over a pg_cron SCHEDULE. Every reported issue line,
+    with a schedule entry's prefix stripped so the rule's text compares directly."""
     fields = {**VALID, **kwargs}
     entry: dict[str, object] = {
         "cron": fields["cron"],
@@ -107,11 +114,14 @@ def validate_from_system_check(
     try:
         call_command("check", "django_absurd")
     except SystemCheckError as exc:
-        cap = capsys.readouterr()
-        return cap.out + cap.err + str(exc)
-    cap = capsys.readouterr()
-    out = cap.out + cap.err
-    return out if "absurd.E007" in out else None
+        reported = str(exc)
+    else:
+        reported = ""
+    captured = capsys.readouterr()
+    lines = (captured.out + captured.err + reported).splitlines()
+    return sorted(
+        SCHEDULE_ENTRY_PREFIX.sub("", line) for line in lines if line.startswith("?: (")
+    )
 
 
 def validate_from_admin_post(
@@ -119,9 +129,9 @@ def validate_from_admin_post(
     admin_user: User,
     settings: Settings,
     **kwargs: t.Any,
-) -> str | None:
+) -> list[str]:
     """Subject: the admin change-form POST over a pre-seeded admin row. Return the
-    joined form-error text, or None when the form validates (the POST redirects).
+    error list items the re-rendered page shows; empty when the POST redirects.
 
     The two-step create form collects only identity + cron and resolves every spawn
     column from the task, so it can't express rules about args/kwargs/queue/retry/
@@ -158,6 +168,5 @@ def validate_from_admin_post(
     }
     response = client.post(get_change_url(scheduled_task.pk), payload)
     if response.status_code == 302:
-        return None
-    form = response.context["adminform"].form
-    return " ".join(m for messages in form.errors.values() for m in messages)
+        return []
+    return sorted(utils.get_form_errors(response))

@@ -133,15 +133,16 @@ class AbsurdTaskContext:
     def run_step(
         self, name_or_fn: "str | Callable[[], R] | None" = None
     ) -> "R | Callable[[Callable[[], R]], R]":
-        if callable(name_or_fn):
-            return self.step(name_or_fn.__name__, name_or_fn)
+        if name_or_fn is None or isinstance(name_or_fn, str):
+            custom_name = name_or_fn
 
-        custom_name = name_or_fn
+            def decorator(fn: "Callable[[], R]") -> R:
+                fn_name: str = getattr(fn, "__name__", repr(fn))
+                return self.step(custom_name or fn_name, fn)
 
-        def decorator(fn: "Callable[[], R]") -> R:
-            return self.step(custom_name or fn.__name__, fn)
+            return decorator
 
-        return decorator
+        return self.step(getattr(name_or_fn, "__name__", repr(name_or_fn)), name_or_fn)
 
     def heartbeat(self, seconds: int | None = None) -> None:
         self.run_on_loop(self.async_ctx.heartbeat(seconds))

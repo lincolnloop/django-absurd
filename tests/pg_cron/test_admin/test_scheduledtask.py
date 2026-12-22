@@ -1,29 +1,27 @@
-import typing as t
-from html import unescape
+import datetime as dt
 
 import pytest
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup
 from django.contrib.auth.models import Permission, User
 from django.core.management import call_command
 from django.test import Client
 from django.urls import reverse, reverse_lazy
 from pytest_django import Settings
 
-if t.TYPE_CHECKING:
-    from bs4.element import ResultSet
-
 from django_absurd.backends import get_absurd_backends
 from django_absurd.pg_cron import catalog
 from django_absurd.pg_cron.choices import Source
 from django_absurd.pg_cron.models import ScheduledTask
 from django_absurd.pg_cron.reconcile import sync_crons
+from django_absurd.test import AbsurdTestRuntime
 from tests.pg_cron import utils
-from tests.utils import HasContent
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 CHANGELIST = reverse_lazy("admin:django_absurd_pg_cron_scheduledtask_changelist")
 ADD = reverse_lazy("admin:django_absurd_pg_cron_scheduledtask_add")
+# Pins the changelist's "Updated at" column.
+FROZEN = dt.datetime(2026, 1, 1, 12, 0, tzinfo=dt.UTC)
 
 
 TASKS = {
@@ -69,11 +67,6 @@ def seed(settings: Settings) -> None:
     sync_crons(get_absurd_backends()["default"])
 
 
-def rows(response: HasContent) -> "ResultSet[Tag]":
-    soup = BeautifulSoup(response.content, "html.parser")
-    return soup.select("#result_list tbody tr")
-
-
 def get_change_url(pk: int) -> str:
     return reverse("admin:django_absurd_pg_cron_scheduledtask_change", args=[pk])
 
@@ -81,11 +74,34 @@ def get_change_url(pk: int) -> str:
 def test_changelist_renders_one_row_per_schedule(
     admin_user: User,
     client: Client,
+    dj_absurd: AbsurdTestRuntime,
     settings: Settings,
 ) -> None:
-    seed(settings)
+    with dj_absurd.freeze_time(FROZEN):
+        seed(settings)
     client.force_login(admin_user)
-    assert len(rows(client.get(CHANGELIST))) == 2
+    assert utils.get_changelist_rows(client.get(CHANGELIST)) == [
+        [
+            "",
+            "hourly",
+            "tests.tasks.on_reports",
+            "reports",
+            "0 * * * *",
+            "True",
+            "Settings",
+            "Jan. 1, 2026, noon",
+        ],
+        [
+            "",
+            "nightly",
+            "tests.tasks.add",
+            "default",
+            "0 2 * * *",
+            "True",
+            "Settings",
+            "Jan. 1, 2026, noon",
+        ],
+    ]
 
 
 def test_changelist_shows_expected_columns(
@@ -95,13 +111,20 @@ def test_changelist_shows_expected_columns(
 ) -> None:
     seed(settings)
     client.force_login(admin_user)
-    body = client.get(CHANGELIST).content.decode()
-    assert "nightly" in body
-    assert "0 2 * * *" in body
-    assert "tests.tasks.add" in body
+    soup = BeautifulSoup(client.get(CHANGELIST).content, "html.parser")
+    assert [th.get_text(strip=True) for th in soup.select("#result_list thead th")] == [
+        "",
+        "Name",
+        "Task",
+        "Queue",
+        "Cron",
+        "Enabled",
+        "Source",
+        "Updated at",
+    ]
 
 
-def test_queue_filter_renders_and_narrows(
+def test_queue_filter_offers_declared_queues(
     admin_user: User,
     client: Client,
     settings: Settings,
@@ -109,20 +132,61 @@ def test_queue_filter_renders_and_narrows(
     seed(settings)
     client.force_login(admin_user)
     soup = BeautifulSoup(client.get(CHANGELIST).content, "html.parser")
-    assert soup.select_one('#changelist-filter a[href*="reports"]') is not None
-    narrowed = rows(client.get(CHANGELIST, {"queue__exact": "reports"}))
-    assert len(narrowed) == 1
-    assert "hourly" in narrowed[0].get_text()
+    links = soup.select('#changelist-filter details[data-filter-title="queue"] a')
+    assert [(a.get_text(strip=True), a.get("href")) for a in links] == [
+        ("All", "?"),
+        ("default", "?queue__exact=default"),
+        ("other", "?queue__exact=other"),
+        ("reports", "?queue__exact=reports"),
+    ]
+
+
+def test_queue_filter_narrows(
+    admin_user: User,
+    client: Client,
+    dj_absurd: AbsurdTestRuntime,
+    settings: Settings,
+) -> None:
+    with dj_absurd.freeze_time(FROZEN):
+        seed(settings)
+    client.force_login(admin_user)
+    response = client.get(CHANGELIST, {"queue__exact": "reports"})
+    assert utils.get_changelist_rows(response) == [
+        [
+            "",
+            "hourly",
+            "tests.tasks.on_reports",
+            "reports",
+            "0 * * * *",
+            "True",
+            "Settings",
+            "Jan. 1, 2026, noon",
+        ]
+    ]
 
 
 def test_search_by_name_narrows(
     admin_user: User,
     client: Client,
+    dj_absurd: AbsurdTestRuntime,
     settings: Settings,
 ) -> None:
-    seed(settings)
+    with dj_absurd.freeze_time(FROZEN):
+        seed(settings)
     client.force_login(admin_user)
-    assert len(rows(client.get(CHANGELIST, {"q": "nightly"}))) == 1
+    response = client.get(CHANGELIST, {"q": "nightly"})
+    assert utils.get_changelist_rows(response) == [
+        [
+            "",
+            "nightly",
+            "tests.tasks.add",
+            "default",
+            "0 2 * * *",
+            "True",
+            "Settings",
+            "Jan. 1, 2026, noon",
+        ]
+    ]
 
 
 def test_create_resolves_all_spawn_options_and_is_disabled(
@@ -183,11 +247,18 @@ def test_add_view_renders_only_the_minimal_fields(
     seed(settings)
     client.force_login(admin_user)
     soup = BeautifulSoup(client.get(ADD).content, "html.parser")
-    names = {i.get("name") for i in soup.select("#scheduledtask_form [name]")}
-    assert {"name", "task", "cron"} <= names
-    assert "max_attempts" not in names
-    assert "retry_kind" not in names
-    assert "queue" not in names
+    assert [i.get("name") for i in soup.select("#scheduledtask_form [name]")] == [
+        "csrfmiddlewaretoken",
+        "_save",
+        "_addanother",
+        "_continue",
+        "name",
+        "task",
+        "cron",
+        "_save",
+        "_addanother",
+        "_continue",
+    ]
 
 
 def narrow_to_default_queue_only(
@@ -230,8 +301,8 @@ def test_create_with_undeclared_resolved_queue_is_form_error_not_created(
         },
     )
     assert response.status_code == 200
-    assert "queue 'reports' is not declared." in unescape(response.content.decode())
-    assert not ScheduledTask.objects.filter(name="undeclaredq").exists()
+    assert utils.get_form_errors(response) == ["queue 'reports' is not declared."]
+    assert ScheduledTask.objects.filter(name="undeclaredq").exists() is False
 
 
 def test_create_with_no_declared_queues_is_form_error_not_created(
@@ -255,8 +326,8 @@ def test_create_with_no_declared_queues_is_form_error_not_created(
         {"name": "noqueues", "task": "tests.tasks.add", "cron": "0 2 * * *"},
     )
     assert response.status_code == 200
-    assert "queue 'default' is not declared." in unescape(response.content.decode())
-    assert not ScheduledTask.objects.filter(name="noqueues").exists()
+    assert utils.get_form_errors(response) == ["queue 'default' is not declared."]
+    assert ScheduledTask.objects.filter(name="noqueues").exists() is False
 
 
 def test_create_with_no_backend_is_form_error_not_created(
@@ -275,8 +346,8 @@ def test_create_with_no_backend_is_form_error_not_created(
         {"name": "nobackend", "task": "tests.pg_cron.tasks.add", "cron": "0 2 * * *"},
     )
     assert response.status_code == 200
-    assert "This field cannot be blank." in unescape(response.content.decode())
-    assert not ScheduledTask.objects.filter(name="nobackend").exists()
+    assert utils.get_form_errors(response) == ["This field cannot be blank."]
+    assert ScheduledTask.objects.filter(name="nobackend").exists() is False
 
 
 def test_create_with_unimportable_task_is_form_error_not_created(
@@ -298,10 +369,14 @@ def test_create_with_unimportable_task_is_form_error_not_created(
         },
     )
     assert response.status_code == 200
-    assert "task 'tests.tasks.does_not_exist' could not be imported" in unescape(
-        response.content.decode()
-    )
-    assert not ScheduledTask.objects.filter(name="bogus").exists()
+    assert utils.get_form_errors(response) == [
+        (
+            "task 'tests.tasks.does_not_exist' could not be imported: ImportError("
+            '\'Module "tests.tasks" does not define a "does_not_exist"'
+            " attribute/class')"
+        )
+    ]
+    assert ScheduledTask.objects.filter(name="bogus").exists() is False
 
 
 def test_create_with_non_task_target_is_form_error_not_created(
@@ -322,8 +397,8 @@ def test_create_with_non_task_target_is_form_error_not_created(
         },
     )
     assert response.status_code == 200
-    assert "'os.getpid' is not a Django task." in unescape(response.content.decode())
-    assert not ScheduledTask.objects.filter(name="notatask").exists()
+    assert utils.get_form_errors(response) == ["'os.getpid' is not a Django task."]
+    assert ScheduledTask.objects.filter(name="notatask").exists() is False
 
 
 def test_create_with_blank_task_skips_resolution_and_is_required_error(
@@ -340,8 +415,8 @@ def test_create_with_blank_task_skips_resolution_and_is_required_error(
         {"name": "notask", "task": "", "cron": "0 2 * * *"},
     )
     assert response.status_code == 200
-    assert "This field is required." in response.content.decode()
-    assert not ScheduledTask.objects.filter(name="notask").exists()
+    assert utils.get_form_errors(response) == ["This field is required."]
+    assert ScheduledTask.objects.filter(name="notask").exists() is False
 
 
 def test_create_with_bad_cron_is_form_error_not_created(
@@ -360,7 +435,10 @@ def test_create_with_bad_cron_is_form_error_not_created(
         },
     )
     assert response.status_code == 200
-    assert not ScheduledTask.objects.filter(name="badcron").exists()
+    assert utils.get_form_errors(response) == [
+        "Expected a 5-field cron expression; got 3 fields."
+    ]
+    assert ScheduledTask.objects.filter(name="badcron").exists() is False
 
 
 def test_create_and_sync_produce_identical_spawn_columns(
@@ -409,8 +487,9 @@ def test_create_and_sync_produce_identical_spawn_columns(
         "retry_kind",
         "retry_max_seconds",
     )
-    for col in cols:
-        assert getattr(admin_row, col) == getattr(settings_row, col)
+    assert {col: getattr(admin_row, col) for col in cols} == {
+        col: getattr(settings_row, col) for col in cols
+    }
 
 
 def test_add_link_present_and_add_view_renders(
@@ -423,7 +502,10 @@ def test_add_link_present_and_add_view_renders(
     changelist = client.get(CHANGELIST)
     assert changelist.status_code == 200
     soup = BeautifulSoup(changelist.content, "html.parser")
-    assert soup.select_one(".object-tools a.addlink") is not None
+    link = soup.select_one(".object-tools a.addlink")
+    assert link is not None
+    assert link.get("href") == str(ADD)
+    assert link.get_text(strip=True) == "Add scheduled task"
     add = client.get(ADD)
     assert add.status_code == 200
 
@@ -484,14 +566,9 @@ def test_posting_add_creates_admin_schedule_and_schedules_job(
     response = client.post(ADD, {**CHANGE_PAYLOAD, "name": "fromadmin"})
     assert response.status_code == 302
     assert ScheduledTask.objects.get(name="fromadmin").source == "a"
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(
-                utils.fetch_live_database(), Source.ADMIN, "fromadmin"
-            )
-        )
-        is not None
-    )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "fromadmin")
+    ) == (utils.fetch_live_database(), False)
 
 
 def test_posting_add_with_tampered_source_is_forced_to_admin(
@@ -540,10 +617,9 @@ def test_posting_duplicate_admin_name_is_form_error_not_500(
     response = client.post(ADD, {**CHANGE_PAYLOAD, "name": "dup"})
     assert response.status_code == 200  # re-rendered with a form error, not HTTP 500
     assert ScheduledTask.objects.filter(source="a", name="dup").count() == 1
-    assert (
+    assert utils.get_form_errors(response) == [
         "Scheduled task with this Source and Name already exists."
-        in response.content.decode()
-    )
+    ]
 
 
 def test_posting_add_with_invalid_cron_shows_pg_crons_message(
@@ -554,11 +630,11 @@ def test_posting_add_with_invalid_cron_shows_pg_crons_message(
     seed(settings)
     client.force_login(admin_user)
     response = client.post(ADD, {**CHANGE_PAYLOAD, "name": "badcron", "cron": "1 hour"})
-    # behavioral: re-rendered with errors, not saved (the exact pg_cron message is
-    # asserted in full by the validator harness's form subject,
-    # validators/test_schedule_grammar.py)
     assert response.status_code == 200
-    assert not ScheduledTask.objects.filter(name="badcron").exists()
+    assert utils.get_form_errors(response) == [
+        "Expected a 5-field cron expression; got 2 fields."
+    ]
+    assert ScheduledTask.objects.filter(name="badcron").exists() is False
 
 
 def test_settings_schedule_detail_is_readonly(
@@ -572,8 +648,12 @@ def test_settings_schedule_detail_is_readonly(
     response = client.get(get_change_url(pk))
     assert response.status_code == 200
     soup = BeautifulSoup(response.content, "html.parser")
-    assert soup.select_one('input[name="cron"]') is None  # read-only, not editable
-    assert "reports" in response.content.decode()  # queue option column rendered
+    cron = soup.select_one(".field-cron .readonly")
+    queue = soup.select_one(".field-queue .readonly")
+    assert cron is not None
+    assert cron.get_text(strip=True) == "0 * * * *"
+    assert queue is not None
+    assert queue.get_text(strip=True) == "reports"
 
 
 def test_admin_schedule_edit_form_cron_editable_name_immutable(
@@ -588,10 +668,13 @@ def test_admin_schedule_edit_form_cron_editable_name_immutable(
     response = client.get(get_change_url(pk))
     assert response.status_code == 200
     soup = BeautifulSoup(response.content, "html.parser")
-    assert (
-        soup.select_one('input[name="cron"]') is not None
-    )  # editable single-line input
-    assert soup.select_one('[name="name"]') is None  # immutable on edit (not a field)
+    cron = soup.select_one('input[name="cron"]')
+    name = soup.select_one(".field-name .readonly")
+    assert cron is not None
+    assert cron.get("type") == "text"
+    assert cron.get("value") == "0 3 * * *"
+    assert name is not None
+    assert name.get_text(strip=True) == "editable"
 
 
 def test_posting_edit_reschedules_the_job_with_the_new_cron(
@@ -609,10 +692,15 @@ def test_posting_edit_reschedules_the_job_with_the_new_cron(
         {**CHANGE_PAYLOAD, "task": "tests.tasks.add", "cron": "30 6 * * *"},
     )
     assert response.status_code == 302
-    jobs = utils.fetch_managed_jobs(utils.fetch_live_database(), source=Source.ADMIN)
-    assert len(jobs) == 1
-    _, schedule, _, _ = jobs[0]
-    assert schedule == "30 6 * * *"
+    database = utils.fetch_live_database()
+    assert utils.fetch_managed_jobs(database, source=Source.ADMIN) == [
+        (
+            catalog.build_jobname(database, Source.ADMIN, "reschedule"),
+            "30 6 * * *",
+            "select public.django_absurd_run_scheduled('a', 'reschedule')",
+            True,
+        )
+    ]
 
 
 def test_deleting_admin_schedule_via_admin_unschedules_the_job(
@@ -624,17 +712,14 @@ def test_deleting_admin_schedule_via_admin_unschedules_the_job(
     client.force_login(admin_user)
     client.post(ADD, {**CHANGE_PAYLOAD, "name": "deleteme"})
     pk = ScheduledTask.objects.get(name="deleteme").pk
-    assert (
-        utils.fetch_cron_job(
-            catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "deleteme")
-        )
-        is not None
-    )
+    assert utils.fetch_cron_job(
+        catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "deleteme")
+    ) == (utils.fetch_live_database(), False)
 
     delete_url = reverse("admin:django_absurd_pg_cron_scheduledtask_delete", args=[pk])
     response = client.post(delete_url, {"post": "yes"})
     assert response.status_code == 302
-    assert not ScheduledTask.objects.filter(name="deleteme").exists()
+    assert ScheduledTask.objects.filter(name="deleteme").exists() is False
     assert (
         utils.fetch_cron_job(
             catalog.build_jobname(utils.fetch_live_database(), Source.ADMIN, "deleteme")
@@ -653,7 +738,7 @@ def test_deleting_settings_schedule_via_admin_is_forbidden(
     client.force_login(admin_user)
     delete_url = reverse("admin:django_absurd_pg_cron_scheduledtask_delete", args=[pk])
     assert client.get(delete_url).status_code == 403
-    assert ScheduledTask.objects.filter(name="hourly").exists()
+    assert ScheduledTask.objects.filter(name="hourly").exists() is True
 
 
 def test_change_form_rejects_a_blank_queue(
@@ -674,7 +759,7 @@ def test_change_form_rejects_a_blank_queue(
     row = ScheduledTask.objects.get(name="needsqueue")
     response = client.post(get_change_url(row.pk), {**CHANGE_PAYLOAD, "queue": ""})
     assert response.status_code == 200
-    assert "This field is required." in response.content.decode()
+    assert utils.get_form_errors(response) == ["This field is required."]
 
 
 def test_change_view_queue_is_a_dropdown_of_declared_queues(
@@ -752,8 +837,13 @@ def test_change_view_cancellation_fields_are_number_inputs(
     client.force_login(admin_user)
     pk = create_scheduled_task(client, name="cancellation")
     soup = BeautifulSoup(client.get(get_change_url(pk)).content, "html.parser")
-    assert soup.select_one('input[name="cancellation_max_duration"]') is not None
-    assert soup.select_one('input[name="cancellation_max_delay"]') is not None
+    inputs = soup.select(
+        'input[name="cancellation_max_duration"], input[name="cancellation_max_delay"]'
+    )
+    assert [(i.get("name"), i.get("type")) for i in inputs] == [
+        ("cancellation_max_duration", "number"),
+        ("cancellation_max_delay", "number"),
+    ]
 
 
 def test_add_forbidden_for_staff_without_permission(
