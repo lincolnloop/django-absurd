@@ -18,6 +18,9 @@ concurrency:
 jobs:
   tox:
     name: ${{ matrix.name || matrix.env }}
+    permissions:
+      contents: read # to fetch code (actions/checkout)
+      id-token: write # to authenticate the Codecov upload (OIDC)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -52,28 +55,19 @@ jobs:
       - name: Run tox
         run: uvx --with tox-uv tox -e "${{ matrix.env }}"
       - name: Upload coverage to Codecov
-        if: ${{ success() || failure() }}
+        if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          url: ${{ vars.PRIVATE_CODECOV_URL }}
+          use_oidc: true
           flags: ${{ matrix.env }}
-          fail_ci_if_error: true
-      - name: Upload test results to Codecov
-        if: ${{ success() || failure() }}
-        uses: codecov/codecov-action@v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          report_type: test_results
-          flags: ${{ matrix.env }}
-          fail_ci_if_error: true
-          # `bench_harness` runs that suite and nothing else; every other env runs the
-          # other three and never writes its file.
-          files: ${{ matrix.env == 'bench_harness' && 'junit-benchmarks.xml' ||
-            'junit-core.xml,junit-pg_cron.xml,junit-multidb.xml' }}
 
   examples:
     name: examples/${{ matrix.example }} pytest suite
     runs-on: ubuntu-latest
+    permissions:
+      contents: read # to fetch code (actions/checkout)
+      id-token: write # to authenticate the Codecov upload (OIDC)
     strategy:
       fail-fast: false
       matrix:
@@ -101,22 +95,12 @@ jobs:
           --rcfile=$EXAMPLE/pyproject.toml --data-file=$EXAMPLE/.coverage
           -o $EXAMPLE/coverage.xml
       - name: Upload coverage to Codecov
-        if: ${{ success() || failure() }}
+        if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          url: ${{ vars.PRIVATE_CODECOV_URL }}
+          use_oidc: true
           flags: examples-${{ matrix.example }}
-          fail_ci_if_error: true
-          files: examples/${{ matrix.example }}/coverage.xml
-      - name: Upload test results to Codecov
-        if: ${{ success() || failure() }}
-        uses: codecov/codecov-action@v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          report_type: test_results
-          flags: examples-${{ matrix.example }}
-          fail_ci_if_error: true
-          files: examples/${{ matrix.example }}/junit-examples-${{ matrix.example }}.xml
 
   build:
     name: build distribution

@@ -2,7 +2,6 @@
 addopts = [
   "--cov",
   "--cov-report=term",
-  "--junitxml=junit-examples-beat.xml",
   "--reuse-db",
   "--strict-markers",
 ]

@@ -2,7 +2,6 @@
 addopts = [
   "--cov",
   "--cov-report=term",
-  "--junitxml=junit-examples-pg_cron.xml",
   "--reuse-db",
   "--strict-markers",
 ]

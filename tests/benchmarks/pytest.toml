@@ -8,7 +8,6 @@ addopts = [
   "--cov-append",
   "--cov-report=xml",
   "--disable-socket",
-  "--junitxml=junit-benchmarks.xml",
   "--reuse-db",
   "--strict-markers",
 ]
