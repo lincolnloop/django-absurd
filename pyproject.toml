@@ -26,7 +26,7 @@ dev = [
 typecheck = [
   "django-stubs==6.1.3",
   "ty==1.5.0",
-  "types-croniter==7.0.0.20261216",
+  "types-croniter==8.0.1.20261223",
 ]
 
 [project]
