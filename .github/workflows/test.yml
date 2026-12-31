@@ -56,7 +56,7 @@ jobs:
         run: uvx --with tox-uv tox -e "${{ matrix.env }}"
       - name: Upload coverage to Codecov
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           url: ${{ vars.PRIVATE_CODECOV_URL }}
           use_oidc: true
@@ -96,7 +96,7 @@ jobs:
           -o $EXAMPLE/coverage.xml
       - name: Upload coverage to Codecov
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           url: ${{ vars.PRIVATE_CODECOV_URL }}
           use_oidc: true
