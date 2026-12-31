@@ -174,11 +174,11 @@ dev = [
     { name = "absurdctl", specifier = "==0.5.1" },
     { name = "beautifulsoup4", specifier = "==4.15.0" },
     { name = "build", specifier = "==1.6.1" },
-    { name = "dj-database-url", specifier = "==3.1.2" },
+    { name = "dj-database-url", specifier = "==3.2.0" },
     { name = "git-cliff", specifier = "==2.14.2" },
     { name = "hatch-vcs", specifier = "==0.5.0" },
     { name = "hatchling", specifier = "==1.33.0" },
-    { name = "psycopg", extras = ["binary"], specifier = "==3.3.10" },
+    { name = "psycopg", extras = ["binary"], specifier = "==3.3.11" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-asyncio", specifier = "==1.5.0" },
     { name = "pytest-cov", specifier = "==7.1.0" },
@@ -186,13 +186,13 @@ dev = [
     { name = "pytest-socket", specifier = "==0.8.1" },
     { name = "pytest-timeout", specifier = "==2.4.0" },
     { name = "pytest-xdist", specifier = "==3.9.0" },
-    { name = "ruff", specifier = "==0.17.7" },
+    { name = "ruff", specifier = "==0.17.8" },
     { name = "time-machine", specifier = "==3.6.0" },
-    { name = "zensical", specifier = "==0.1.6" },
+    { name = "zensical", specifier = "==0.1.7" },
 ]
 typecheck = [
     { name = "django-stubs", specifier = "==6.1.3" },
-    { name = "ty", specifier = "==1.4.0" },
+    { name = "ty", specifier = "==1.5.0" },
     { name = "types-croniter", specifier = "==7.0.0.20261216" },
 ]
 
